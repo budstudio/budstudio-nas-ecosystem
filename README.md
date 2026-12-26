@@ -263,6 +263,37 @@ task migrate:apply
 
 ---
 
+## Pacotes `.deb`
+
+O sistema é distribuído em pacotes independentes — instale apenas o que o servidor precisa.
+Versão atual: **1.0.0-1**
+
+| Pacote | Arch | Depende de | Descrição |
+|---|---|---|---|
+| `nas-core` | amd64 | `nas-web`, `nas-auth-helper` | Gateway central: auth, sessões, permissões, branding, proxy de módulos, SSE/WS |
+| `nas-auth-helper` | amd64 | `libpam0g` | Helper PAM socket-activated (root) — serviço `relieve` |
+| `nas-web` | all | — | Bundle estático da SPA React/TypeScript |
+| `nas-module-runtime` | amd64 | — | Runtime compartilhado exigido por todos os módulos de dados |
+| `nas-network` | amd64 | `nas-module-runtime` | Monitoramento de rede: tráfego, bps, utilização, sessões SMB |
+| `nas-storage` | amd64 | `nas-module-runtime` | Monitoramento de armazenamento: RAID, filesystems, disk I/O |
+| `nas-activity` | amd64 | `nas-module-runtime` | Auditoria: ingestão de auditd e Samba `full_audit` |
+| `nas-files` | amd64 | `nas-module-runtime` | Compartilhamentos com links de download próprios, expiráveis e revogáveis |
+| `nas-transfers` | amd64 | `nas-module-runtime` | Jobs de transferência USB/cartão → NAS via rsync com limite de banda |
+| `nas-integrations` | amd64 | `nas-module-runtime` | Integrações externas via rclone (Google Drive, etc.) |
+| `nas-migrate` | amd64 | — | Ferramenta de migração read-only do banco legado `nasstatus.db` |
+
+**Instalação mínima** (gateway + autenticação + frontend):
+```bash
+sudo apt-get install nas-core
+```
+
+**Instalação completa** (todos os módulos):
+```bash
+sudo apt-get install nas-core nas-network nas-storage nas-activity nas-files nas-transfers nas-integrations
+```
+
+---
+
 ## Publicação
 
 ### Empacotamento `.deb` (Linux)
