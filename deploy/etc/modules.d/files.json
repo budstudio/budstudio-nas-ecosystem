@@ -1,0 +1,12 @@
+{
+  "id": "files",
+  "version": "1.0.0",
+  "name": "Arquivos",
+  "icon": "files",
+  "route": "/files",
+  "api_base": "/api/files",
+  "socket": "/run/nas-files/api.sock",
+  "required_permission": "files:read",
+  "health": "/healthz",
+  "order": 50
+}

@@ -1,0 +1,6 @@
+# PAM service for nas-auth-helper (PAM_SERVICE=relieve).
+# Reuses the OMV PAM stack (system / Samba users, faillock).
+@include openmediavault-common-auth
+@include common-auth
+@include common-account
+@include common-session

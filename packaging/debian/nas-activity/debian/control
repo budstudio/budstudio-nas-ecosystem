@@ -1,0 +1,13 @@
+Source: nas-activity
+Section: net
+Priority: optional
+Maintainer: Budstudio <infra@budstudio.local>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: nas-activity
+Architecture: any
+Depends: nas-module-runtime, libc6, systemd
+Recommends: auditd
+Description: NAS audit/activity module (auditd and Samba full_audit ingestion)

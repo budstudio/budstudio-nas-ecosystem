@@ -1,0 +1,49 @@
+[Unit]
+Description=NAS core gateway (auth, sessions, branding, module proxy, events)
+Documentation=file:///usr/share/doc/nas-core/README.md
+After=network.target nas-auth-helper.socket
+Wants=nas-auth-helper.socket
+
+[Service]
+Type=simple
+User=nas-core
+Group=nas-core
+ExecStart=/usr/libexec/nas/nas-core
+Environment=NAS_LISTEN=127.0.0.1:9100
+Environment=NAS_WEB_DIR=/usr/lib/nas/web
+Environment=NAS_ETC_DIR=/etc/nas
+Environment=NAS_STATE_DIR=/var/lib/nas-core
+Environment=NAS_RUN_DIR=/run/nas-core
+Environment=NAS_AUTH_SOCKET=/run/nas-auth/auth.sock
+Environment=NAS_SECURE_COOKIE=auto
+Environment=NAS_TRUSTED_PROXY=true
+Environment=NAS_LOG_LEVEL=info
+Restart=on-failure
+RestartSec=2
+
+StateDirectory=nas-core
+StateDirectoryMode=0750
+RuntimeDirectory=nas-core
+RuntimeDirectoryMode=0750
+
+# Hardening. /etc/nas is root:nas-core 1775 (sticky) so nas-core can only
+# replace its own branding.json; module manifests and permissions stay RO.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/etc/nas /etc/nas/branding
+ReadOnlyPaths=/etc/nas/modules.d /etc/nas/permissions.json
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0027

@@ -1,0 +1,13 @@
+Source: nas-transfers
+Section: net
+Priority: optional
+Maintainer: Budstudio <infra@budstudio.local>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: nas-transfers
+Architecture: any
+Depends: nas-module-runtime, libc6, systemd
+Recommends: rsync
+Description: NAS USB/CARD to NAS transfer jobs (rsync with bandwidth limits)

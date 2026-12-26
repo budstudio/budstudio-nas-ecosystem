@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+if ! getent group nas-core >/dev/null; then
+  groupadd --system nas-core
+fi
+if ! getent group nas-files >/dev/null; then
+  groupadd --system nas-files
+fi
+if ! getent passwd nas-files >/dev/null; then
+  useradd --system --gid nas-files --home-dir /var/lib/nas-files --no-create-home --shell /usr/sbin/nologin nas-files
+fi
+usermod -a -G nas-core nas-files >/dev/null
+if [ -d /etc/nas ]; then
+  chgrp nas-core /etc/nas || true
+  chmod 1775 /etc/nas || true
+fi
+install -d -m 0750 -o nas-files -g nas-files /var/lib/nas-files
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+  systemctl enable nas-files.service >/dev/null 2>&1 || true
+  systemctl restart nas-files.service || true
+fi
+#DEBHELPER#
+exit 0

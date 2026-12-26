@@ -1,0 +1,27 @@
+#!/bin/sh
+set -e
+if ! getent group nas-core >/dev/null; then
+  groupadd --system nas-core
+fi
+if ! getent passwd nas-core >/dev/null; then
+  useradd --system --gid nas-core --home-dir /var/lib/nas-core --no-create-home --shell /usr/sbin/nologin nas-core
+fi
+# /etc/nas is sticky group-writable so nas-core can atomically replace its
+# own branding.json/temp files but cannot unlink root-owned manifests.
+if [ -d /etc/nas ]; then
+  chgrp nas-core /etc/nas || true
+  chmod 1775 /etc/nas || true
+fi
+if [ -f /etc/nas/branding.json ]; then
+  chown nas-core:nas-core /etc/nas/branding.json || true
+  chmod 0640 /etc/nas/branding.json || true
+fi
+install -d -m 0750 -o nas-core -g nas-core /etc/nas/branding
+install -d -m 0750 -o nas-core -g nas-core /var/lib/nas-core
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+  systemctl enable nas-core.service >/dev/null 2>&1 || true
+  systemctl restart nas-core.service || true
+fi
+#DEBHELPER#
+exit 0

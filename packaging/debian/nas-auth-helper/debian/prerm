@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ] && [ -d /run/systemd/system ]; then
+  systemctl stop nas-auth-helper.socket nas-auth-helper.service >/dev/null 2>&1 || true
+  systemctl disable nas-auth-helper.socket >/dev/null 2>&1 || true
+fi
+#DEBHELPER#
+exit 0

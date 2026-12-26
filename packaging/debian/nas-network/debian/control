@@ -1,0 +1,13 @@
+Source: nas-network
+Section: net
+Priority: optional
+Maintainer: Budstudio <infra@budstudio.local>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: nas-network
+Architecture: any
+Depends: nas-module-runtime, libc6, systemd
+Recommends: samba-common-bin
+Description: NAS network monitoring module (traffic, bps, utilization, SMB sessions)

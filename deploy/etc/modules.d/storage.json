@@ -1,0 +1,12 @@
+{
+  "id": "storage",
+  "version": "1.0.0",
+  "name": "Armazenamento",
+  "icon": "storage",
+  "route": "/storage",
+  "api_base": "/api/storage",
+  "socket": "/run/nas-storage/api.sock",
+  "required_permission": "storage:read",
+  "health": "/healthz",
+  "order": 30
+}

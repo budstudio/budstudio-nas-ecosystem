@@ -1,0 +1,3 @@
+/etc/nas/permissions.json
+/etc/nas/branding.json
+/etc/nginx/openmediavault-webgui.d/nas-proxy.conf

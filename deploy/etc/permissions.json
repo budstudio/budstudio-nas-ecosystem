@@ -1,0 +1,15 @@
+{
+  "groups": {
+    "openmediavault-admin": ["*"],
+    "users": [
+      "dashboard:read",
+      "monitoring:read",
+      "network:read",
+      "storage:read",
+      "activity:read",
+      "files:read",
+      "transfers:read",
+      "integrations:read"
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+Source: nas-auth-helper
+Section: admin
+Priority: optional
+Maintainer: Budstudio <infra@budstudio.local>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: nas-auth-helper
+Architecture: any
+Depends: libpam0g, libc6
+Recommends: libpam-modules, systemd
+Description: NAS PAM authentication helper (socket-activated, PAM service relieve)

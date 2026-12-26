@@ -1,0 +1,5 @@
+{
+  "rclone": "rclone",
+  "remotes": [],
+  "dest_roots": ["/srv"]
+}

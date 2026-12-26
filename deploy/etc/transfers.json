@@ -1,0 +1,5 @@
+{
+  "source_roots": ["/media", "/mnt", "/run/media", "/srv"],
+  "dest_roots": ["/srv"],
+  "rsync": "rsync"
+}

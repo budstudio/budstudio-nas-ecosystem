@@ -1,0 +1,11 @@
+Source: nas-web
+Section: web
+Priority: optional
+Maintainer: Budstudio <infra@budstudio.local>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: nas-web
+Architecture: all
+Description: NAS panel web SPA (React/TypeScript static bundle)

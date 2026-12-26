@@ -1,0 +1,19 @@
+{
+  "name": "NAS",
+  "tagline": "Armazenamento e colaboração",
+  "logos": {
+    "light": "",
+    "dark": "",
+    "favicon": ""
+  },
+  "colors": {
+    "primary": "#3b82f6",
+    "accent": "#22d3ee"
+  },
+  "typography": {
+    "sans": "",
+    "mono": ""
+  },
+  "defaultTheme": "dark",
+  "loginMessage": ""
+}

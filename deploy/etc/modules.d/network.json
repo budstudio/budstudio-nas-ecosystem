@@ -1,0 +1,12 @@
+{
+  "id": "network",
+  "version": "1.0.0",
+  "name": "Rede",
+  "icon": "network",
+  "route": "/network",
+  "api_base": "/api/network",
+  "socket": "/run/nas-network/api.sock",
+  "required_permission": "network:read",
+  "health": "/healthz",
+  "order": 20
+}

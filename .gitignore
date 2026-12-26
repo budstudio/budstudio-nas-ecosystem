@@ -1,0 +1,33 @@
+# toolchains / deps
+.toolchain/
+node_modules/
+web/dist/
+web/.vite/
+coverage/
+*.test
+
+# build output
+bin/
+dist/
+*.deb
+packaging/build/
+debian/.debhelper/
+debian/debhelper-build-stamp
+debian/files
+debian/*.substvars
+
+# runtime state (tests)
+*.db
+*.db-wal
+*.db-shm
+tmp/
+.tmp/
+
+# editors / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# folders
+webapps*/

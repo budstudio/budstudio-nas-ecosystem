@@ -1,0 +1,6 @@
+{
+  "roots": ["/srv"],
+  "max_items": 250000,
+  "default_ttl_hours": 168,
+  "max_ttl_hours": 8760
+}

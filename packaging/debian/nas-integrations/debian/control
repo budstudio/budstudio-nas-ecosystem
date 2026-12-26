@@ -1,0 +1,13 @@
+Source: nas-integrations
+Section: net
+Priority: optional
+Maintainer: Budstudio <infra@budstudio.local>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: nas-integrations
+Architecture: any
+Depends: nas-module-runtime, libc6, systemd
+Recommends: rclone
+Description: NAS external integrations module (rclone sync jobs)

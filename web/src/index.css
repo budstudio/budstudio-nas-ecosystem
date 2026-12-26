@@ -1,0 +1,179 @@
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/inter";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+
+    /* ── shadcn/Base UI tokens (oklch) ─────────────────────────────── */
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: oklch(0.205 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    --radius: 0.625rem;
+    --sidebar: oklch(0.985 0 0);
+    --sidebar-foreground: oklch(0.145 0 0);
+    --sidebar-primary: oklch(0.205 0 0);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.97 0 0);
+    --sidebar-accent-foreground: oklch(0.205 0 0);
+    --sidebar-border: oklch(0.922 0 0);
+    --sidebar-ring: oklch(0.708 0 0);
+
+    /* ── Project-specific tokens ───────────────────────────────────── */
+    --surface: oklch(1 0 0);
+    --surface-2: oklch(0.950 0 0);
+    --body: oklch(0.420 0 0);
+    --on-primary: oklch(0.985 0 0);
+    --danger: oklch(0.577 0.245 27.325);
+    --success: oklch(0.530 0.200 262);
+    --warning: oklch(0.620 0.160 60);
+
+    /* ── Decorative mesh-gradient stops (never used as chrome) ──────── */
+    --brand-primary: oklch(0.530 0.200 262);
+    --brand-accent: oklch(0.870 0.130 185);
+    --mesh-violet: oklch(0.420 0.200 300);
+    --mesh-pink: oklch(0.580 0.280 340);
+    --mesh-amber: oklch(0.870 0.160 85);
+
+    /* ── Chart series tokens ─────────────────────────────────────────── */
+    --chart-1: oklch(0.87 0 0);
+    --chart-2: oklch(0.556 0 0);
+    --chart-3: oklch(0.439 0 0);
+    --chart-4: oklch(0.371 0 0);
+    --chart-5: oklch(0.269 0 0);
+    --chart-rx: var(--success);
+    --chart-tx: var(--mesh-violet);
+    --chart-write: oklch(0.580 0.230 350);
+
+    /* ── Mesh hero gradient ──────────────────────────────────────────── */
+    --mesh-hero:
+      radial-gradient(42% 58% at 12% 22%, color-mix(in oklch, var(--brand-primary) 30%, transparent) 70%, transparent),
+      radial-gradient(36% 52% at 42%  4%, color-mix(in oklch, var(--brand-accent)  26%, transparent) 70%, transparent),
+      radial-gradient(42% 56% at 74% 20%, color-mix(in oklch, var(--mesh-violet)   26%, transparent) 70%, transparent),
+      radial-gradient(40% 52% at 94% 66%, color-mix(in oklch, var(--mesh-pink)     20%, transparent) 70%, transparent),
+      radial-gradient(38% 48% at 58% 96%, color-mix(in oklch, var(--mesh-amber)    22%, transparent) 70%, transparent);
+
+    /* ── Typography ──────────────────────────────────────────────────── */
+    --font-sans: "Geist Variable", "Geist", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "Geist Mono Variable", "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-heading: var(--font-sans);
+  }
+
+  .dark {
+    color-scheme: dark;
+
+    /* ── shadcn/Base UI tokens (dark) ───────────────────────────────── */
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --sidebar: oklch(0.205 0 0);
+    --sidebar-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.488 0.243 264.376);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.269 0 0);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.556 0 0);
+
+    /* ── Project-specific tokens (dark) ─────────────────────────────── */
+    --surface: oklch(0.185 0 0);
+    --surface-2: oklch(0.220 0 0);
+    --body: oklch(0.720 0 0);
+    --on-primary: oklch(0.145 0 0);
+    --danger: oklch(0.704 0.191 22.216);
+    --success: oklch(0.620 0.200 262);
+    --warning: oklch(0.820 0.160 85);
+
+    --chart-1: oklch(0.87 0 0);
+    --chart-2: oklch(0.556 0 0);
+    --chart-3: oklch(0.439 0 0);
+    --chart-4: oklch(0.371 0 0);
+    --chart-5: oklch(0.269 0 0);
+    --chart-tx: oklch(0.780 0.150 300);
+    --chart-write: oklch(0.720 0.200 340);
+
+    --mesh-hero:
+      radial-gradient(42% 58% at 12% 22%, color-mix(in oklch, var(--brand-primary) 36%, transparent) 70%, transparent),
+      radial-gradient(36% 52% at 42%  4%, color-mix(in oklch, var(--brand-accent)  22%, transparent) 70%, transparent),
+      radial-gradient(42% 56% at 74% 20%, color-mix(in oklch, var(--mesh-violet)   40%, transparent) 70%, transparent),
+      radial-gradient(40% 52% at 94% 66%, color-mix(in oklch, var(--mesh-pink)     26%, transparent) 70%, transparent),
+      radial-gradient(38% 48% at 58% 96%, color-mix(in oklch, var(--mesh-amber)    20%, transparent) 70%, transparent);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  html {
+    @apply font-sans;
+  }
+
+  body {
+    @apply font-sans antialiased bg-background text-foreground;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklch, var(--primary) 15%, transparent);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+    border-color: var(--border);
+    outline-color: color-mix(in oklch, var(--ring) 50%, transparent);
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  .theme {
+    --font-sans: 'Inter Variable', sans-serif;
+    --font-heading: 'Geist Variable', sans-serif;
+  }
+}

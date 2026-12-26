@@ -1,0 +1,4 @@
+{
+  "audit_log": "/var/log/audit/audit.log",
+  "poll_seconds": 5
+}

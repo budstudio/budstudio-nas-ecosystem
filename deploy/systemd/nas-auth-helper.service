@@ -1,0 +1,35 @@
+[Unit]
+Description=NAS PAM authentication helper (socket-activated)
+Documentation=file:///usr/share/doc/nas-auth-helper/README.md
+Requires=nas-auth-helper.socket
+After=nas-auth-helper.socket
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/libexec/nas/nas-auth-helper
+Restart=on-failure
+RestartSec=2
+
+# Hardening: the only root service in the stack (ADR-002). PAM still needs
+# read access to /etc/shadow, write access to faillock state and audit.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_SETUID CAP_SETGID CAP_CHOWN CAP_AUDIT_WRITE
+AmbientCapabilities=
+ReadWritePaths=-/run/faillock -/run/nas-auth
+ReadOnlyPaths=/etc/pam.d /etc/shadow /etc/passwd /etc/group
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0027

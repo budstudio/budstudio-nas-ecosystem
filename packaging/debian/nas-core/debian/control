@@ -1,0 +1,12 @@
+Source: nas-core
+Section: net
+Priority: optional
+Maintainer: Budstudio <infra@budstudio.local>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: nas-core
+Architecture: any
+Depends: nas-web, nas-auth-helper, libc6, systemd, passwd
+Description: NAS core gateway: auth, sessions, permissions, branding, module proxy, events

@@ -1,0 +1,12 @@
+{
+  "id": "integrations",
+  "version": "1.0.0",
+  "name": "Integrações",
+  "icon": "integrations",
+  "route": "/integrations",
+  "api_base": "/api/integrations",
+  "socket": "/run/nas-integrations/api.sock",
+  "required_permission": "integrations:read",
+  "health": "/healthz",
+  "order": 70
+}

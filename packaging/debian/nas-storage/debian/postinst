@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+if ! getent group nas-core >/dev/null; then
+  groupadd --system nas-core
+fi
+if ! getent group nas-storage >/dev/null; then
+  groupadd --system nas-storage
+fi
+if ! getent passwd nas-storage >/dev/null; then
+  useradd --system --gid nas-storage --home-dir /var/lib/nas-storage --no-create-home --shell /usr/sbin/nologin nas-storage
+fi
+usermod -a -G nas-core nas-storage >/dev/null
+if [ -d /etc/nas ]; then
+  chgrp nas-core /etc/nas || true
+  chmod 1775 /etc/nas || true
+fi
+install -d -m 0750 -o nas-storage -g nas-storage /var/lib/nas-storage
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+  systemctl enable nas-storage.service >/dev/null 2>&1 || true
+  systemctl restart nas-storage.service || true
+fi
+#DEBHELPER#
+exit 0

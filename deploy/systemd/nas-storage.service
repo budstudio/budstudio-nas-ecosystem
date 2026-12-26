@@ -1,0 +1,45 @@
+[Unit]
+Description=NAS Storage module (nas-storage)
+Documentation=file:///usr/share/doc/nas-storage/README.md
+After=network.target nas-core.service
+Wants=nas-core.service
+
+[Service]
+Type=simple
+User=nas-storage
+Group=nas-storage
+SupplementaryGroups=nas-core
+ExecStart=/usr/libexec/nas/nas-module serve storage
+Environment=NAS_ETC_DIR=/etc/nas
+Environment=NAS_RUN_DIR=/run
+Environment=NAS_EVENTS_SOCKET=/run/nas-core/events.sock
+Environment=NAS_LOG_LEVEL=info
+StateDirectory=nas-storage
+StateDirectoryMode=0750
+RuntimeDirectory=nas-storage
+# 0755 lets nas-core traverse to api.sock; the socket itself is 0660 root:nas-core.
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=2
+
+# Hardening
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadOnlyPaths=/etc/nas
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0027
+ReadOnlyPaths=-/srv -/mnt -/media
+

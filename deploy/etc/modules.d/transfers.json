@@ -1,0 +1,12 @@
+{
+  "id": "transfers",
+  "version": "1.0.0",
+  "name": "Transferências",
+  "icon": "transfers",
+  "route": "/transfers",
+  "api_base": "/api/transfers",
+  "socket": "/run/nas-transfers/api.sock",
+  "required_permission": "transfers:read",
+  "health": "/healthz",
+  "order": 60
+}

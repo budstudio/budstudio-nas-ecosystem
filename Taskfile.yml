@@ -1,0 +1,69 @@
+version: "3"
+
+vars:
+  GO: go
+  WEB: web
+
+tasks:
+  default:
+    cmds:
+      - task: check
+
+  tools:
+    desc: Install local dev tools (golangci-lint, pnpm deps)
+    cmds:
+      - go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.62.2
+      - cd {{.WEB}} && pnpm install --frozen-lockfile
+
+  build:
+    desc: Build Go binaries and the web bundle
+    cmds:
+      - task: build:go
+      - task: build:web
+
+  build:go:
+    cmds:
+      - mkdir -p bin
+      - go build -trimpath -o bin/ ./cmd/...
+      - make -C cmd/nas-auth-helper
+
+  build:web:
+    cmds:
+      - cd {{.WEB}} && pnpm build
+
+  test:
+    cmds:
+      - go test -race ./...
+      - cd {{.WEB}} && pnpm vitest run
+
+  lint:
+    cmds:
+      - gofmt -l cmd internal | (! grep .)
+      - go vet ./...
+      - golangci-lint run ./...
+      - cd {{.WEB}} && pnpm lint && pnpm typecheck
+
+  check:
+    desc: Local gate used by CI
+    cmds:
+      - task: lint
+      - task: build
+      - task: test
+
+  install:web:
+    cmds:
+      - install -d /usr/lib/nas/web
+      - cp -r web/dist/. /usr/lib/nas/web/
+
+  migrate:dry:
+    cmds:
+      - go run ./cmd/nas-migrate --source webapps-export-20261226-1428/codebase/nas-status/data/nasstatus.db
+
+  migrate:apply:
+    cmds:
+      - go run ./cmd/nas-migrate --apply --source webapps-export-20261226-1428/codebase/nas-status/data/nasstatus.db
+
+  deb:
+    desc: Build per-module .deb packages
+    cmds:
+      - ./packaging/build-debs.sh

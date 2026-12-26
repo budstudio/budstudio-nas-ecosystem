@@ -1,0 +1,13 @@
+{
+  "name": "budstudio-nas-ecosystem",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@10.34.10",
+  "scripts": {
+    "dev": "pnpm --filter @nas/web dev",
+    "build": "pnpm --filter @nas/web build",
+    "lint": "pnpm --filter @nas/web lint",
+    "typecheck": "pnpm --filter @nas/web typecheck",
+    "test": "pnpm --filter @nas/web test"
+  }
+}

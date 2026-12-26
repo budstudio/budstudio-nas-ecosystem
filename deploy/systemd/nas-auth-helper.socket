@@ -1,0 +1,16 @@
+[Unit]
+Description=NAS PAM authentication helper socket
+Documentation=file:///usr/share/doc/nas-auth-helper/README.md
+Before=nas-core.service
+
+[Socket]
+ListenStream=/run/nas-auth/auth.sock
+SocketUser=root
+SocketGroup=nas-core
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+Service=nas-auth-helper.service
+
+[Install]
+WantedBy=sockets.target

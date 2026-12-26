@@ -1,0 +1,12 @@
+{
+  "id": "activity",
+  "version": "1.0.0",
+  "name": "Atividade",
+  "icon": "activity",
+  "route": "/activity",
+  "api_base": "/api/activity",
+  "socket": "/run/nas-activity/api.sock",
+  "required_permission": "activity:read",
+  "health": "/healthz",
+  "order": 40
+}

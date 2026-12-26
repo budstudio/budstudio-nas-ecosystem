@@ -1,0 +1,44 @@
+[Unit]
+Description=NAS Network module (nas-network)
+Documentation=file:///usr/share/doc/nas-network/README.md
+After=network.target nas-core.service
+Wants=nas-core.service
+
+[Service]
+Type=simple
+User=nas-network
+Group=nas-network
+SupplementaryGroups=nas-core
+ExecStart=/usr/libexec/nas/nas-module serve network
+Environment=NAS_ETC_DIR=/etc/nas
+Environment=NAS_RUN_DIR=/run
+Environment=NAS_EVENTS_SOCKET=/run/nas-core/events.sock
+Environment=NAS_LOG_LEVEL=info
+StateDirectory=nas-network
+StateDirectoryMode=0750
+RuntimeDirectory=nas-network
+# 0755 lets nas-core traverse to api.sock; the socket itself is 0660 root:nas-core.
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=2
+
+# Hardening
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadOnlyPaths=/etc/nas
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0027
+
