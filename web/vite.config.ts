@@ -28,12 +28,12 @@ export default defineConfig({
       // Vite strips the base in dev; keep both prefixes so `/nas/api` works
       // whether the proxy middleware sees the raw or the base-stripped path.
       "/nas/api": {
-        target: "http://127.0.0.1:9100",
+        target: "http://192.168.100.76:9100",
         changeOrigin: false,
         rewrite: (path) => path.replace(/^\/nas/, ""),
       },
       "/api": {
-        target: "http://127.0.0.1:9100",
+        target: "http://192.168.100.76:9100",
         changeOrigin: false,
       },
     },
