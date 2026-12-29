@@ -44,6 +44,7 @@ deploy/
   pam/               Configuração PAM
   etc/               Defaults de /etc/nas/ (branding.json, permissions.json, files.json)
 packaging/           Esqueletos debhelper por módulo + script de build
+scripts/             dev-vm.sh — sobe/para toda a stack da VM em modo real (PAM)
 docs/
   architecture/      ADRs e contratos de API
   legacy/            Inventário e análise da plataforma legada
@@ -58,7 +59,8 @@ docs/
 > | `nas-auth-helper` (libpam + systemd) | ✅ | ❌ |
 > | Empacotamento `.deb`, deploy nginx/OMV | ✅ | ❌ |
 >
-> No macOS, rode `nas-core` com `NAS_AUTH_MODE=dev` para desenvolver sem PAM.
+> O backend em modo real (PAM/OMV) roda em Linux; desenvolva o frontend no macOS
+> apontando o Vite para uma VM OMV8 (ou outra máquina Linux com a stack).
 
 ---
 
@@ -70,7 +72,7 @@ docs/
 |---|---|---|---|
 | Go | 1.23 | `apt install golang` | `brew install go` |
 | gcc | qualquer | `apt install gcc` | Xcode Command Line Tools |
-| libpam0g-dev | — | `apt install libpam0g-dev` | ❌ não necessário em dev |
+| libpam0g-dev | — | `apt install libpam0g-dev` | ❌ helper Linux-only |
 | golangci-lint | v1.62.2 | `task tools` | `task tools` |
 
 **Linux (Debian/Ubuntu):**
@@ -122,7 +124,7 @@ brew install go-task
 ```bash
 # 1. Clone o repositório
 git clone https://github.com/budstudio/budstudio-nas-ecosystem.git
-cd nas-ecosystem
+cd budstudio-nas-ecosystem
 
 # 2. Dependências do sistema
 sudo apt-get update && sudo apt-get install -y golang gcc libpam0g-dev nodejs npm
@@ -150,7 +152,7 @@ npm install -g pnpm@10
 
 # 4. Clone o repositório
 git clone https://github.com/budstudio/budstudio-nas-ecosystem.git
-cd nas-ecosystem
+cd budstudio-nas-ecosystem
 
 # 5. Ferramentas de desenvolvimento
 task tools          # golangci-lint + pnpm install
@@ -168,60 +170,10 @@ cd web && pnpm vitest run
 
 ---
 
-## Desenvolvimento
+## Desenvolvimento (frontend local + VM OMV8, modo real)
 
-> **Qual comando rodar?** Se o frontend (Vite) roda na **sua máquina** e o backend na **VM OMV8**,
-> vá direto para **[Desenvolvimento com VM OMV8](#desenvolvimento-com-vm-omv8-frontend-local--backend-na-vm)**.
-> O snippet `NAS_AUTH_MODE=dev` logo abaixo é **somente** para backend + frontend na mesma máquina.
-
-### Backend (Go)
-
-Ordem de boot em **produção** (Linux):
-
-1. `nas-auth-helper` — socket-activated pelo systemd (User=root)
-2. `nas-core` — descobre módulos via `/etc/nas/modules.d/*.json`
-3. Cada módulo de dados — registra seu socket em `/run/nas-<id>/`
-
-Para desenvolvimento **100% local** (Linux e macOS, sem root e sem PAM):
-
-```bash
-# Gateway principal em modo dev (escuta apenas em 127.0.0.1:9100)
-NAS_AUTH_MODE=dev \
-NAS_DEV_USERS='admin:admin:openmediavault-admin' \
-NAS_WEB_DIR=web/dist \
-go run ./cmd/nas-core
-
-# Módulo de dados individual
-go run ./cmd/nas-module serve network
-```
-
-> `NAS_AUTH_MODE=dev` só é aceito fora de produção. Autentica contra `NAS_DEV_USERS`
-> (`user:senha:grupo1,grupo2;...`) e registra aviso explícito no log.
->
-> ⚠️ **Não use este comando na VM OMV8** quando o Vite roda na sua máquina: o bind
-> padrão `127.0.0.1:9100` não aceita conexões externas (`ECONNREFUSED`), e o modo
-> `dev` ignora os usuários reais do OMV. Para esse cenário, siga a seção
-> **[Desenvolvimento com VM OMV8](#desenvolvimento-com-vm-omv8-frontend-local--backend-na-vm)** abaixo.
-
-### Frontend (web)
-
-Inicie o servidor de desenvolvimento dentro de `web/` com `pnpm run dev`.
-Disponível em `http://localhost:5173/nas/`.
-
-O proxy de API está configurado em `vite.config.ts` (atualmente apontando para a VM OMV8):
-- `/nas/api/*` → `http://192.168.100.76:9100/api/*` (ajuste o IP se a VM mudar)
-- Requer `nas-core` rodando em `0.0.0.0:9100` na VM (veja a seção abaixo).
-
-Para adicionar um componente shadcn/ui (Base UI):
-
-```bash
-cd web && pnpm dlx shadcn@latest add <componente>
-```
-
-### Desenvolvimento com VM OMV8 (frontend local + backend na VM)
-
-Modo recomendado: você edita React/TSX na sua máquina com hotreload do Vite,
-enquanto o backend roda na VM OMV8 autenticando contra os usuários reais do OMV via PAM.
+O backend **sempre** roda em modo real (PAM do OMV, usuários e dados reais da VM).
+Você edita React/TSX na sua máquina com hotreload do Vite; o backend roda na VM OMV8.
 
 ```
 Sua máquina (localhost:5173)  ──proxy /nas/api/*──▶  VM OMV8 (0.0.0.0:9100)
@@ -230,101 +182,70 @@ Sua máquina (localhost:5173)  ──proxy /nas/api/*──▶  VM OMV8 (0.0.0.0
                                                        └─ nas-module × 6 (Unix sockets)
 ```
 
-#### Preparação única na VM OMV8
+### Preparação única
+
+**Na VM OMV8:**
 
 ```bash
-cd ~/budstudio-nas-ecosystem
-
-# Dependências (OMV8 já traz gcc; instale o resto se faltar)
-sudo apt-get install -y golang-go make libpam0g-dev
-
-# Configuração em /etc/nas e PAM
-sudo mkdir -p /etc/nas/modules.d /usr/libexec/nas /run/nas-auth /run/nas-core
-sudo cp -f deploy/etc/*.json /etc/nas/
-sudo cp -f deploy/etc/modules.d/*.json /etc/nas/modules.d/
-sudo cp -f deploy/pam/relieve /etc/pam.d/relieve
-
-# Helper PAM (único processo root da stack)
-make -C cmd/nas-auth-helper BIN=/usr/libexec/nas/nas-auth-helper
-
-# Snippet nginx para expor o painel em /nas/ (opcional em dev)
-sudo cp -f deploy/nginx/nas-proxy.conf /etc/nginx/openmediavault-webgui.d/nas-proxy.conf
-sudo nginx -t && sudo systemctl reload nginx
+sudo apt-get update && sudo apt-get install -y golang-go make libpam0g-dev
+cd ~/budstudio-nas-ecosystem && git pull origin main
 ```
 
-#### Preparação única na máquina local
+> `scripts/dev-vm.sh` cuida automaticamente de `/etc/nas/`, `/etc/pam.d/relieve`,
+> do helper PAM compilado e dos diretórios `/run/nas-*` na primeira execução.
+
+**Na máquina local:**
 
 ```bash
 cd ~/budstudio-nas-ecosystem/web && pnpm install
 ```
 
-Ajuste `web/vite.config.ts` com o IP da VM (ex.: `192.168.100.76`):
+`web/vite.config.ts` já aponta `/nas/api/*` para `http://192.168.100.76:9100` com
+`changeOrigin: true` (ajuste o IP apenas se a VM mudar).
 
-```typescript
-"/nas/api": {
-  target: "http://192.168.100.76:9100",
-  changeOrigin: true,
-  rewrite: (path) => path.replace(/^\/nas/, ""),
-},
-```
+### Rotina diária (2 comandos)
 
-#### Rotina diária
-
-**1. Na VM — subir o backend (helper + core + módulos):**
+**1. Na VM — um comando sobe tudo (helper PAM + core + 6 módulos):**
 
 ```bash
-cd ~/budstudio-nas-ecosystem
-
-# Helper PAM
-sudo mkdir -p /run/nas-auth
-sudo nohup /usr/libexec/nas/nas-auth-helper /run/nas-auth/auth.sock \
-  > /tmp/nas-auth-helper.log 2>&1 < /dev/null &
-
-# Gateway (NAS_LISTEN, não NAS_BIND!)
-NAS_LISTEN=0.0.0.0:9100 \
-  nohup go run ./cmd/nas-core > /tmp/nas-core.log 2>&1 < /dev/null &
-
-# Módulos de dados
-for m in network storage activity files transfers integrations; do
-  sudo mkdir -p /var/lib/nas-$m /run/nas-$m
-  NAS_ETC_DIR=/etc/nas NAS_RUN_DIR=/run NAS_EVENTS_SOCKET=/run/nas-core/events.sock \
-    nohup go run ./cmd/nas-module serve $m > /tmp/nas-$m.log 2>&1 < /dev/null &
-done
-
-# Verifique
-sleep 3 && cat /tmp/nas-core.log
-# level=INFO msg="nas-core listening" addr=0.0.0.0:9100 modules=6 dev_auth=false
+cd ~/budstudio-nas-ecosystem && sudo ./scripts/dev-vm.sh
 ```
 
-**2. Na máquina local — subir o frontend com hotreload:**
+Saída esperada no log:
+```
+level=INFO msg="nas-core listening" addr=0.0.0.0:9100 modules=6 dev_auth=false
+```
+
+**2. Na sua máquina — frontend com hotreload:**
 
 ```bash
 cd ~/budstudio-nas-ecosystem/web && pnpm run dev
 ```
 
-**3. Acessar:** `http://localhost:5173/nas/` e logar com usuário/senha do OMV.
+Acesse `http://localhost:5173/nas/` e logue com **usuário e senha reais do OMV**
+(ex.: `admin` / `openmediavault`).
 
-**4. Para encerrar:**
+**Encerrar:**
 
 ```bash
+# VM
+cd ~/budstudio-nas-ecosystem && sudo ./scripts/dev-vm.sh stop
+
 # Máquina local
 pkill -f "node.*vite"
-
-# VM
-sudo pkill -x nas-auth-helper
-sudo pkill -x nas-core
-sudo pkill -x nas-module
 ```
 
-#### Notas de diagnóstico
+`sudo ./scripts/dev-vm.sh status` exibe a porta, os sockets e o log do core.
+
+### Notas de diagnóstico
 
 | Sintoma | Causa / solução |
 |---|---|
 | `GET /api/auth/me` → `401` antes de logar | **Normal**: `AuthProvider` verifica sessão existente; `useAuth` trata 401 como `user = null` |
-| `502 module <id> unavailable` | O `nas-module serve <id>` correspondente não está rodando na VM |
-| `addr=127.0.0.1:9100` na VM | `NAS_LISTEN` não foi definido (padrão loopback) ou usou `NAS_BIND` (ignorado); rode `NAS_LISTEN=0.0.0.0:9100` e **não** use o snippet `NAS_AUTH_MODE=dev` |
-| `ECONNREFUSED <ip>:9100` no Vite | `nas-core` na VM está em `127.0.0.1:9100` (bind padrão) ou firewall bloqueia a porta 9100 |
-| `400 Incorrect username or password` no OMV | `faillock` bloqueou o usuário: `sudo faillock --user admin --reset` |
+| `stream (pending)` no DevTools | **Normal**: `EventSource` SSE de longa duração |
+| `502 module <id> unavailable` | Módulo não está rodando: `sudo ./scripts/dev-vm.sh` |
+| `ECONNREFUSED <ip>:9100` no Vite | Stack parada na VM ou firewall bloqueando 9100: `sudo ./scripts/dev-vm.sh status` |
+| `400 Incorrect username or password` | `faillock` bloqueou o usuário: `sudo faillock --user admin --reset` |
 | `web bundle not installed` (503 em `/nas/`) | `nas-core` sem `NAS_WEB_DIR`; em dev use o Vite local |
 
 ---
@@ -543,13 +464,12 @@ nginx -t && systemctl reload nginx
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `NAS_AUTH_MODE` | `helper` | `helper` (produção via PAM) ou `dev` (somente fora de produção) |
-| `NAS_DEV_USERS` | — | Usuários dev: `user:senha:grupo1,grupo2;...` |
+| `NAS_AUTH_SOCKET` | `/run/nas-auth/auth.sock` | Socket do helper PAM (`nas-auth-helper`) |
 | `NAS_WEB_DIR` | `/usr/lib/nas/web` | Assets do frontend |
 | `NAS_ETC_DIR` | `/etc/nas` | `branding.json`, `permissions.json`, `files.json`, `modules.d/` |
-| `NAS_LISTEN` | `127.0.0.1:9100` | Endereço TCP do gateway (somente loopback) |
+| `NAS_LISTEN` | `127.0.0.1:9100` | Endereço TCP do gateway (loopback em produção; `0.0.0.0:9100` em dev via `scripts/dev-vm.sh`) |
 
-> `NAS_LISTEN` nunca deve ser exposto em interface pública. O nginx gerencia TLS e proxy.
+> Em produção, `NAS_LISTEN` nunca deve ser exposto em interface pública: o nginx gerencia TLS e proxy.
 
 ---
 
