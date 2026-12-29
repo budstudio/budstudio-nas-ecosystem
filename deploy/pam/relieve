@@ -1,6 +1,13 @@
 # PAM service for nas-auth-helper (PAM_SERVICE=relieve).
 # Reuses the OMV PAM stack (system / Samba users, faillock).
-@include openmediavault-common-auth
-@include common-auth
+# faillock authfail/authsucc surround pam_unix so successful logins reset the
+# counter instead of incrementing it (OMV webgui orders authfail before auth).
+auth        required        pam_faillock.so preauth silent audit deny=3 unlock_time=0
+auth        [success=1 default=ignore] pam_unix.so nullok
+auth        [default=die]   pam_faillock.so authfail audit deny=3 fail_interval=300 unlock_time=0
+auth        sufficient      pam_faillock.so authsucc audit deny=3 fail_interval=300 unlock_time=0
+auth        requisite       pam_deny.so
+auth        required        pam_permit.so
+account     required        pam_faillock.so
 @include common-account
 @include common-session
