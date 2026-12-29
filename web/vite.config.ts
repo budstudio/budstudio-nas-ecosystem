@@ -29,12 +29,12 @@ export default defineConfig({
       // whether the proxy middleware sees the raw or the base-stripped path.
       "/nas/api": {
         target: "http://192.168.100.76:9100",
-        changeOrigin: false,
+        changeOrigin: true,
         rewrite: (path) => path.replace(/^\/nas/, ""),
       },
       "/api": {
         target: "http://192.168.100.76:9100",
-        changeOrigin: false,
+        changeOrigin: true,
       },
     },
   },
