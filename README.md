@@ -170,6 +170,10 @@ cd web && pnpm vitest run
 
 ## Desenvolvimento
 
+> **Qual comando rodar?** Se o frontend (Vite) roda na **sua máquina** e o backend na **VM OMV8**,
+> vá direto para **[Desenvolvimento com VM OMV8](#desenvolvimento-com-vm-omv8-frontend-local--backend-na-vm)**.
+> O snippet `NAS_AUTH_MODE=dev` logo abaixo é **somente** para backend + frontend na mesma máquina.
+
 ### Backend (Go)
 
 Ordem de boot em **produção** (Linux):
@@ -178,10 +182,10 @@ Ordem de boot em **produção** (Linux):
 2. `nas-core` — descobre módulos via `/etc/nas/modules.d/*.json`
 3. Cada módulo de dados — registra seu socket em `/run/nas-<id>/`
 
-Para desenvolvimento local (Linux e macOS, sem root e sem PAM):
+Para desenvolvimento **100% local** (Linux e macOS, sem root e sem PAM):
 
 ```bash
-# Gateway principal em modo dev
+# Gateway principal em modo dev (escuta apenas em 127.0.0.1:9100)
 NAS_AUTH_MODE=dev \
 NAS_DEV_USERS='admin:admin:openmediavault-admin' \
 NAS_WEB_DIR=web/dist \
@@ -193,15 +197,20 @@ go run ./cmd/nas-module serve network
 
 > `NAS_AUTH_MODE=dev` só é aceito fora de produção. Autentica contra `NAS_DEV_USERS`
 > (`user:senha:grupo1,grupo2;...`) e registra aviso explícito no log.
+>
+> ⚠️ **Não use este comando na VM OMV8** quando o Vite roda na sua máquina: o bind
+> padrão `127.0.0.1:9100` não aceita conexões externas (`ECONNREFUSED`), e o modo
+> `dev` ignora os usuários reais do OMV. Para esse cenário, siga a seção
+> **[Desenvolvimento com VM OMV8](#desenvolvimento-com-vm-omv8-frontend-local--backend-na-vm)** abaixo.
 
 ### Frontend (web)
 
 Inicie o servidor de desenvolvimento dentro de `web/` com `pnpm run dev`.
 Disponível em `http://localhost:5173/nas/`.
 
-O proxy de API está configurado em `vite.config.ts`:
-- `/nas/api/*` → `http://127.0.0.1:9100/api/*` (ou o IP da VM OMV8; veja abaixo)
-- Requer `nas-core` rodando (localmente ou na VM).
+O proxy de API está configurado em `vite.config.ts` (atualmente apontando para a VM OMV8):
+- `/nas/api/*` → `http://192.168.100.76:9100/api/*` (ajuste o IP se a VM mudar)
+- Requer `nas-core` rodando em `0.0.0.0:9100` na VM (veja a seção abaixo).
 
 Para adicionar um componente shadcn/ui (Base UI):
 
@@ -313,8 +322,8 @@ sudo pkill -x nas-module
 |---|---|
 | `GET /api/auth/me` → `401` antes de logar | **Normal**: `AuthProvider` verifica sessão existente; `useAuth` trata 401 como `user = null` |
 | `502 module <id> unavailable` | O `nas-module serve <id>` correspondente não está rodando na VM |
-| `addr=127.0.0.1:9100` na VM | Usou `NAS_BIND` (ignorado); a variável correta é `NAS_LISTEN` |
-| `ECONNREFUSED <ip>:9100` | `nas-core` não escuta em `0.0.0.0` ou firewall bloqueia a porta 9100 |
+| `addr=127.0.0.1:9100` na VM | `NAS_LISTEN` não foi definido (padrão loopback) ou usou `NAS_BIND` (ignorado); rode `NAS_LISTEN=0.0.0.0:9100` e **não** use o snippet `NAS_AUTH_MODE=dev` |
+| `ECONNREFUSED <ip>:9100` no Vite | `nas-core` na VM está em `127.0.0.1:9100` (bind padrão) ou firewall bloqueia a porta 9100 |
 | `400 Incorrect username or password` no OMV | `faillock` bloqueou o usuário: `sudo faillock --user admin --reset` |
 | `web bundle not installed` (503 em `/nas/`) | `nas-core` sem `NAS_WEB_DIR`; em dev use o Vite local |
 
