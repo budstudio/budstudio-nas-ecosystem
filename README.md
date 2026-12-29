@@ -121,7 +121,7 @@ brew install go-task
 
 ```bash
 # 1. Clone o repositório
-git clone https://github.com/budstudio/nas-ecosystem.git
+git clone https://github.com/budstudio/budstudio-nas-ecosystem.git
 cd nas-ecosystem
 
 # 2. Dependências do sistema
@@ -149,7 +149,7 @@ brew install go node@22 go-task
 npm install -g pnpm@10
 
 # 4. Clone o repositório
-git clone https://github.com/budstudio/nas-ecosystem.git
+git clone https://github.com/budstudio/budstudio-nas-ecosystem.git
 cd nas-ecosystem
 
 # 5. Ferramentas de desenvolvimento
@@ -188,7 +188,7 @@ NAS_WEB_DIR=web/dist \
 go run ./cmd/nas-core
 
 # Módulo de dados individual
-go run ./cmd/nas-module --module network
+go run ./cmd/nas-module serve network
 ```
 
 > `NAS_AUTH_MODE=dev` só é aceito fora de produção. Autentica contra `NAS_DEV_USERS`
@@ -200,14 +200,123 @@ Inicie o servidor de desenvolvimento dentro de `web/` com `pnpm run dev`.
 Disponível em `http://localhost:5173/nas/`.
 
 O proxy de API está configurado em `vite.config.ts`:
-- `/nas/api/*` → `http://127.0.0.1:9100/api/*`
-- Requer `nas-core` rodando localmente.
+- `/nas/api/*` → `http://127.0.0.1:9100/api/*` (ou o IP da VM OMV8; veja abaixo)
+- Requer `nas-core` rodando (localmente ou na VM).
 
 Para adicionar um componente shadcn/ui (Base UI):
 
 ```bash
 cd web && pnpm dlx shadcn@latest add <componente>
 ```
+
+### Desenvolvimento com VM OMV8 (frontend local + backend na VM)
+
+Modo recomendado: você edita React/TSX na sua máquina com hotreload do Vite,
+enquanto o backend roda na VM OMV8 autenticando contra os usuários reais do OMV via PAM.
+
+```
+Sua máquina (localhost:5173)  ──proxy /nas/api/*──▶  VM OMV8 (0.0.0.0:9100)
+                                                       ├─ nas-auth-helper (PAM)
+                                                       ├─ nas-core
+                                                       └─ nas-module × 6 (Unix sockets)
+```
+
+#### Preparação única na VM OMV8
+
+```bash
+cd ~/budstudio-nas-ecosystem
+
+# Dependências (OMV8 já traz gcc; instale o resto se faltar)
+sudo apt-get install -y golang-go make libpam0g-dev
+
+# Configuração em /etc/nas e PAM
+sudo mkdir -p /etc/nas/modules.d /usr/libexec/nas /run/nas-auth /run/nas-core
+sudo cp -f deploy/etc/*.json /etc/nas/
+sudo cp -f deploy/etc/modules.d/*.json /etc/nas/modules.d/
+sudo cp -f deploy/pam/relieve /etc/pam.d/relieve
+
+# Helper PAM (único processo root da stack)
+make -C cmd/nas-auth-helper BIN=/usr/libexec/nas/nas-auth-helper
+
+# Snippet nginx para expor o painel em /nas/ (opcional em dev)
+sudo cp -f deploy/nginx/nas-proxy.conf /etc/nginx/openmediavault-webgui.d/nas-proxy.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+#### Preparação única na máquina local
+
+```bash
+cd ~/budstudio-nas-ecosystem/web && pnpm install
+```
+
+Ajuste `web/vite.config.ts` com o IP da VM (ex.: `192.168.100.76`):
+
+```typescript
+"/nas/api": {
+  target: "http://192.168.100.76:9100",
+  changeOrigin: true,
+  rewrite: (path) => path.replace(/^\/nas/, ""),
+},
+```
+
+#### Rotina diária
+
+**1. Na VM — subir o backend (helper + core + módulos):**
+
+```bash
+cd ~/budstudio-nas-ecosystem
+
+# Helper PAM
+sudo mkdir -p /run/nas-auth
+sudo nohup /usr/libexec/nas/nas-auth-helper /run/nas-auth/auth.sock \
+  > /tmp/nas-auth-helper.log 2>&1 < /dev/null &
+
+# Gateway (NAS_LISTEN, não NAS_BIND!)
+NAS_LISTEN=0.0.0.0:9100 \
+  nohup go run ./cmd/nas-core > /tmp/nas-core.log 2>&1 < /dev/null &
+
+# Módulos de dados
+for m in network storage activity files transfers integrations; do
+  sudo mkdir -p /var/lib/nas-$m /run/nas-$m
+  NAS_ETC_DIR=/etc/nas NAS_RUN_DIR=/run NAS_EVENTS_SOCKET=/run/nas-core/events.sock \
+    nohup go run ./cmd/nas-module serve $m > /tmp/nas-$m.log 2>&1 < /dev/null &
+done
+
+# Verifique
+sleep 3 && cat /tmp/nas-core.log
+# level=INFO msg="nas-core listening" addr=0.0.0.0:9100 modules=6 dev_auth=false
+```
+
+**2. Na máquina local — subir o frontend com hotreload:**
+
+```bash
+cd ~/budstudio-nas-ecosystem/web && pnpm run dev
+```
+
+**3. Acessar:** `http://localhost:5173/nas/` e logar com usuário/senha do OMV.
+
+**4. Para encerrar:**
+
+```bash
+# Máquina local
+pkill -f "node.*vite"
+
+# VM
+sudo pkill -x nas-auth-helper
+sudo pkill -x nas-core
+sudo pkill -x nas-module
+```
+
+#### Notas de diagnóstico
+
+| Sintoma | Causa / solução |
+|---|---|
+| `GET /api/auth/me` → `401` antes de logar | **Normal**: `AuthProvider` verifica sessão existente; `useAuth` trata 401 como `user = null` |
+| `502 module <id> unavailable` | O `nas-module serve <id>` correspondente não está rodando na VM |
+| `addr=127.0.0.1:9100` na VM | Usou `NAS_BIND` (ignorado); a variável correta é `NAS_LISTEN` |
+| `ECONNREFUSED <ip>:9100` | `nas-core` não escuta em `0.0.0.0` ou firewall bloqueia a porta 9100 |
+| `400 Incorrect username or password` no OMV | `faillock` bloqueou o usuário: `sudo faillock --user admin --reset` |
+| `web bundle not installed` (503 em `/nas/`) | `nas-core` sem `NAS_WEB_DIR`; em dev use o Vite local |
 
 ---
 
@@ -318,10 +427,16 @@ O CI (`.github/workflows/ci.yml`) roda em push para `main` e em PRs:
 - **Job `web`:** lint, typecheck, Vitest, Vite build
 
 ```bash
-# Tag semântica → GitHub Actions constrói e publica os .deb
-git tag v1.2.3
-git push origin v1.2.3
+# 1. Construa os .deb localmente (Linux, dpkg-dev)
+task deb    # gera dist/debs/*.deb
+
+# 2. Crie a tag semântica e publique os pacotes na Release do GitHub
+git tag v1.2.3 && git push origin v1.2.3
+gh release create v1.2.3 --generate-notes dist/debs/*.deb
 ```
+
+> O workflow `ci.yml` executa apenas lint/build/test em push para `main` e PRs;
+> o empacotamento `.deb` é feito localmente com `task deb` e anexado à Release.
 
 ### Repositório APT
 
@@ -331,6 +446,75 @@ echo "deb [signed-by=/usr/share/keyrings/budstudio-nas.gpg] \
   | sudo tee /etc/apt/sources.list.d/budstudio-nas.list
 
 sudo apt-get update && sudo apt-get install nas-core nas-web
+```
+
+---
+
+## Fluxo Git e GitHub (conta `budstudio`)
+
+Repositório: `https://github.com/budstudio/budstudio-nas-ecosystem`
+Branches: `trunk` (integração/desenvolvimento) e `main` (branch principal, CI e releases).
+Nunca use `git push --force` em `main` nem `trunk`.
+
+### Autenticação com `gh`
+
+```bash
+# Verifique qual conta está ativa (deve ser budstudio, não allyssonharry)
+gh auth status
+
+# Se necessário, troque para a conta budstudio
+gh auth switch -u budstudio
+
+# Para operações git (push) forçando o token da conta budstudio
+export GH_TOKEN="$(gh auth token -u budstudio)"
+git push origin trunk
+```
+
+### Ciclo de trabalho
+
+```bash
+# 1. Gate completo antes de commitar (lint + build + test)
+task check
+
+# 2. Commit atômico, mensagem "<área>: <descrição concisa em inglês>"
+git add -A
+git commit -m "web/vite: point API proxy to OMV8 VM"
+
+# 3. Push para trunk e sincronização com main (fast-forward)
+git push origin trunk
+git checkout main
+git merge --ff-only trunk
+git push origin main
+git checkout trunk
+```
+
+> Mudanças em `cmd/` ou `internal/` exigem PR para `main` (regra em `AGENTS.md`):
+>
+> ```bash
+> gh pr create --base main --head trunk --title "feat: ..." --body "..."
+> gh pr checks          # acompanha o CI
+> gh pr merge --squash  # após o CI passar
+> ```
+
+### Abas do GitHub
+
+| Aba | O que acompanhar |
+|---|---|
+| **Code** | Branches `trunk`/`main`, tags e arquivos do repositório |
+| **Pull requests** | PRs de `trunk`/feature → `main` e status do CI |
+| **Actions** | Jobs `go` e `web` de `.github/workflows/ci.yml` (disparam em push para `main` e PRs) |
+| **Releases** | Tags `vX.Y.Z` e `.deb` anexados via `gh release create` |
+
+```bash
+# Atalhos gh (sempre com a conta budstudio ativa)
+gh repo view --web                # abre a aba Code
+gh pr list                        # aba Pull requests
+gh run list                       # aba Actions
+gh release list                   # aba Releases
+
+# Criar release/tag semântica com os pacotes gerados por task deb
+git tag v1.2.3 && git push origin v1.2.3
+gh release create v1.2.3 --generate-notes dist/debs/*.deb
 ```
 
 ---
@@ -353,11 +537,10 @@ nginx -t && systemctl reload nginx
 | `NAS_AUTH_MODE` | `helper` | `helper` (produção via PAM) ou `dev` (somente fora de produção) |
 | `NAS_DEV_USERS` | — | Usuários dev: `user:senha:grupo1,grupo2;...` |
 | `NAS_WEB_DIR` | `/usr/lib/nas/web` | Assets do frontend |
-| `NAS_CONFIG_DIR` | `/etc/nas` | `branding.json`, `permissions.json`, `files.json` |
-| `NAS_MODULES_DIR` | `/etc/nas/modules.d` | Manifestos de módulos instalados |
-| `NAS_BIND` | `127.0.0.1:9100` | Endereço TCP do gateway (somente loopback) |
+| `NAS_ETC_DIR` | `/etc/nas` | `branding.json`, `permissions.json`, `files.json`, `modules.d/` |
+| `NAS_LISTEN` | `127.0.0.1:9100` | Endereço TCP do gateway (somente loopback) |
 
-> `NAS_BIND` nunca deve ser exposto em interface pública. O nginx gerencia TLS e proxy.
+> `NAS_LISTEN` nunca deve ser exposto em interface pública. O nginx gerencia TLS e proxy.
 
 ---
 
