@@ -1,4 +1,8 @@
 {
   "audit_log": "/var/log/audit/audit.log",
+  "samba_logs": [
+    "/var/log/samba/full_audit.log",
+    "/var/log/samba/log.smbd"
+  ],
   "poll_seconds": 5
 }

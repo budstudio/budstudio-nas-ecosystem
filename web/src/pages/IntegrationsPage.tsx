@@ -1,21 +1,46 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Cloud, CloudDownload, RefreshCw, XCircle } from "lucide-react";
-import { Alert } from "@/components/ui/alert";
+import {
+  Cloud,
+  CloudDownload,
+  RefreshCw,
+  XCircle,
+  Loader2Icon,
+} from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Field, Input, Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableWrap, Td, Th, Tr } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useAuth } from "@/hooks/useAuth";
 import { api, errorMessage } from "@/lib/api";
 import { formatBps, formatDateTime } from "@/lib/format";
-import { isActiveStatus, transferStatusLabel, transferStatusTone } from "@/lib/transfers";
+import {
+  isActiveStatus,
+  transferStatusLabel,
+  transferStatusTone,
+} from "@/lib/transfers";
 import type { SyncRequest } from "@/types/api";
+import { badgeVariant } from "@/lib/status";
+import { firstIssue, syncSchema } from "@/lib/validation";
 
 function remoteSource(job: { remote: string; source: string }): string {
   return `${job.remote}:${job.source}`;
@@ -59,7 +84,9 @@ export default function IntegrationsPage() {
     onSuccess: (res) => {
       setNotice(`Sincronização enfileirada (${res.id}).`);
       setSource("");
-      void queryClient.invalidateQueries({ queryKey: ["integrations", "jobs"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["integrations", "jobs"],
+      });
     },
     onError: (err) => {
       setFormError(errorMessage(err));
@@ -69,11 +96,16 @@ export default function IntegrationsPage() {
   const cancelMutation = useMutation({
     mutationFn: (id: string) => api.integrationCancel(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["integrations", "jobs"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["integrations", "jobs"],
+      });
     },
   });
 
-  const remotes = useMemo(() => remotesQuery.data?.remotes ?? [], [remotesQuery.data]);
+  const remotes = useMemo(
+    () => remotesQuery.data?.remotes ?? [],
+    [remotesQuery.data],
+  );
   const activeRemote = useMemo(() => {
     if (remote !== "" && remotes.includes(remote)) {
       return remote;
@@ -83,31 +115,30 @@ export default function IntegrationsPage() {
 
   const health = healthQuery.data;
   const jobs = jobsQuery.data?.jobs ?? [];
-  const rcloneUnavailable = health?.rclone_available === false || remotesQuery.data?.available === false;
+  const rcloneUnavailable =
+    health?.rclone_available === false ||
+    remotesQuery.data?.available === false;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError(null);
     setNotice(null);
-    if (activeRemote === "") {
-      setFormError("Selecione um remote rclone configurado.");
+    const check = syncSchema.safeParse({
+      remote: activeRemote,
+      source,
+      dest_dir: destDir,
+      bwlimit: bwLimit,
+    });
+    if (!check.success) {
+      setFormError(firstIssue(check));
       return;
     }
-    const src = source.trim();
-    const dest = destDir.trim();
-    if (src === "" || dest === "") {
-      setFormError("Informe a origem no remote e o diretório local de destino.");
-      return;
-    }
-    let bw = 0;
-    if (bwLimit.trim() !== "") {
-      bw = Number(bwLimit);
-      if (!Number.isInteger(bw) || bw < 0 || bw > 1_000_000) {
-        setFormError("Limite de banda deve ser um inteiro entre 0 e 1.000.000 KiB/s (0 = ilimitado).");
-        return;
-      }
-    }
-    syncMutation.mutate({ remote: activeRemote, source: src, dest_dir: dest, bwlimit_kbps: bw });
+    syncMutation.mutate({
+      remote: check.data.remote,
+      source: check.data.source,
+      dest_dir: check.data.dest_dir,
+      bwlimit_kbps: check.data.bwlimit,
+    });
   };
 
   return (
@@ -134,13 +165,16 @@ export default function IntegrationsPage() {
       />
 
       {rcloneUnavailable ? (
-        <Alert tone="warning" title="rclone indisponível">
-          O binário{" "}
-          <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-xs">
-            {health?.rclone ?? "rclone"}
-          </code>{" "}
-          não foi encontrado ou não lista remotes. Novas sincronizações falharão até que o rclone seja
-          configurado no servidor.
+        <Alert variant="default">
+          <AlertTitle>rclone indisponível</AlertTitle>
+          <AlertDescription>
+            O binário{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
+              {health?.rclone ?? "rclone"}
+            </code>{" "}
+            não foi encontrado ou não lista remotes. Novas sincronizações
+            falharão até que o rclone seja configurado no servidor.
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -148,13 +182,27 @@ export default function IntegrationsPage() {
         <Card className="self-start">
           <CardHeader>
             <CardTitle>Nova sincronização</CardTitle>
-            <CardDescription>Remote rclone → diretório local existente</CardDescription>
+            <CardDescription>
+              Remote rclone → diretório local existente
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {canWrite ? (
-              <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-                {formError !== null ? <Alert tone="danger">{formError}</Alert> : null}
-                {notice !== null ? <Alert tone="success">{notice}</Alert> : null}
+              <form
+                onSubmit={handleSubmit}
+                className="flex flex-col gap-4"
+                noValidate
+              >
+                {formError !== null ? (
+                  <Alert variant="destructive">
+                    <AlertDescription>{formError}</AlertDescription>
+                  </Alert>
+                ) : null}
+                {notice !== null ? (
+                  <Alert variant="default">
+                    <AlertDescription>{notice}</AlertDescription>
+                  </Alert>
+                ) : null}
 
                 <Field
                   label="Remote"
@@ -167,21 +215,27 @@ export default function IntegrationsPage() {
                         : "Listado pelo rclone no servidor."
                   }
                 >
-                  <Select
-                    id="integration-remote"
-                    value={activeRemote}
-                    onChange={(event) => {
-                      setRemote(event.target.value);
-                    }}
-                    disabled={syncMutation.isPending || remotes.length === 0}
-                  >
-                    {remotes.length === 0 ? <option value="">Nenhum remote</option> : null}
-                    {remotes.map((item) => (
-                      <option key={item} value={item}>
-                        {item}:
-                      </option>
-                    ))}
-                  </Select>
+                  {remotesQuery.isPending ? (
+                    <Skeleton className="h-8 w-full rounded-2xl" />
+                  ) : (
+                    <Select
+                      id="integration-remote"
+                      value={activeRemote}
+                      onChange={(event) => {
+                        setRemote(event.target.value);
+                      }}
+                      disabled={syncMutation.isPending || remotes.length === 0}
+                    >
+                      {remotes.length === 0 ? (
+                        <option value="">Nenhum remote</option>
+                      ) : null}
+                      {remotes.map((item) => (
+                        <option key={item} value={item}>
+                          {item}:
+                        </option>
+                      ))}
+                    </Select>
+                  )}
                 </Field>
 
                 <Field
@@ -242,10 +296,16 @@ export default function IntegrationsPage() {
 
                 <Button
                   type="submit"
-                  loading={syncMutation.isPending}
-                  disabled={rcloneUnavailable || activeRemote === ""}
                   className="w-full"
+                  disabled={
+                    syncMutation.isPending ||
+                    rcloneUnavailable ||
+                    activeRemote === ""
+                  }
                 >
+                  {syncMutation.isPending ? (
+                    <Loader2Icon className="animate-spin" aria-hidden="true" />
+                  ) : null}
                   <CloudDownload className="h-4 w-4" aria-hidden="true" />
                   Iniciar sincronização
                 </Button>
@@ -260,18 +320,19 @@ export default function IntegrationsPage() {
         </Card>
 
         <Card className="flex min-w-0 flex-col">
-          <CardHeader className="flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <CardTitle>Jobs de integração</CardTitle>
               <CardDescription>
-                {all ? "Todos os usuários" : "Sua conta"} · atualizados a cada 3s
+                {all ? "Todos os usuários" : "Sua conta"} · atualizados a cada
+                3s
               </CardDescription>
             </div>
             {isAdmin ? (
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-body">
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 accent-[rgb(var(--accent))]"
+                  className="h-4 w-4 accent-primary"
                   checked={allUsers}
                   onChange={(event) => {
                     setAllUsers(event.target.checked);
@@ -302,80 +363,108 @@ export default function IntegrationsPage() {
                 description="Os jobs rclone criados aqui aparecem com status, destino e erro."
               />
             ) : (
-              <TableWrap>
-                <Table>
-                  <thead>
-                    <tr>
-                      <Th>Status</Th>
-                      <Th>Remote → origem</Th>
-                      <Th>Destino</Th>
-                      <Th className="text-right">Limite</Th>
-                      <Th>Criado</Th>
-                      <Th>Finalizado</Th>
-                      <Th className="text-right">Ações</Th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {jobs.map((job) => {
-                      const pending = cancelMutation.isPending && cancelMutation.variables === job.id;
-                      return (
-                        <Tr key={job.id}>
-                          <Td>
-                            <Badge tone={transferStatusTone(job.status)}>
-                              {transferStatusLabel(job.status)}
-                            </Badge>
-                            <span className="mt-1 block font-mono text-[11px] text-muted">{job.id}</span>
-                          </Td>
-                          <Td className="max-w-[18rem]">
-                            <p className="truncate font-mono text-xs" title={remoteSource(job)}>
-                              {remoteSource(job)}
-                            </p>
-                            {isAdmin ? (
-                              <p className="truncate text-[11px] text-muted">dono: {job.owner}</p>
-                            ) : null}
-                            {job.error !== undefined && job.error !== "" ? (
-                              <p className="max-w-[18rem] truncate text-[11px] text-danger" title={job.error}>
-                                {job.error}
-                              </p>
-                            ) : null}
-                          </Td>
-                          <Td className="max-w-[14rem] truncate font-mono text-xs" title={job.dest}>
-                            {job.dest}
-                          </Td>
-                          <Td className="text-right tabular-nums">
-                            {job.bwlimit_kbps > 0 ? formatBps(job.bwlimit_kbps * 1024) : "ilimitado"}
-                          </Td>
-                          <Td className="text-xs tabular-nums">
-                            {job.created_at > 0 ? formatDateTime(job.created_at) : "—"}
-                          </Td>
-                          <Td className="text-xs tabular-nums">
-                            {job.finished_at > 0 ? formatDateTime(job.finished_at) : "—"}
-                          </Td>
-                          <Td className="text-right">
-                            {canWrite && isActiveStatus(job.status) ? (
-                              <ConfirmButton
-                                size="sm"
-                                variant="outline"
-                                className="h-8"
-                                confirmLabel="Cancelar?"
-                                loading={pending}
-                                onConfirm={() => {
-                                  cancelMutation.mutate(job.id);
-                                }}
-                              >
-                                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                Cancelar
-                              </ConfirmButton>
-                            ) : (
-                              <span className="text-xs text-muted">—</span>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Remote → origem</TableHead>
+                    <TableHead>Destino</TableHead>
+                    <TableHead className="text-right">Limite</TableHead>
+                    <TableHead>Criado</TableHead>
+                    <TableHead>Finalizado</TableHead>
+                    <TableHead className="text-right">Ações</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {jobs.map((job) => {
+                    const pending =
+                      cancelMutation.isPending &&
+                      cancelMutation.variables === job.id;
+                    return (
+                      <TableRow key={job.id}>
+                        <TableCell>
+                          <Badge
+                            variant={badgeVariant(
+                              transferStatusTone(job.status),
                             )}
-                          </Td>
-                        </Tr>
-                      );
-                    })}
-                  </tbody>
-                </Table>
-              </TableWrap>
+                          >
+                            {transferStatusLabel(job.status)}
+                          </Badge>
+                          <span className="mt-1 block font-mono text-[11px] text-muted-foreground">
+                            {job.id}
+                          </span>
+                        </TableCell>
+                        <TableCell className="max-w-[18rem]">
+                          <p
+                            className="truncate font-mono text-xs"
+                            title={remoteSource(job)}
+                          >
+                            {remoteSource(job)}
+                          </p>
+                          {isAdmin ? (
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              dono: {job.owner}
+                            </p>
+                          ) : null}
+                          {job.error !== undefined && job.error !== "" ? (
+                            <p
+                              className="max-w-[18rem] truncate text-[11px] text-destructive"
+                              title={job.error}
+                            >
+                              {job.error}
+                            </p>
+                          ) : null}
+                        </TableCell>
+                        <TableCell
+                          className="max-w-[14rem] truncate font-mono text-xs"
+                          title={job.dest}
+                        >
+                          {job.dest}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {job.bwlimit_kbps > 0
+                            ? formatBps(job.bwlimit_kbps * 1024)
+                            : "ilimitado"}
+                        </TableCell>
+                        <TableCell className="text-xs tabular-nums">
+                          {job.created_at > 0
+                            ? formatDateTime(job.created_at)
+                            : "—"}
+                        </TableCell>
+                        <TableCell className="text-xs tabular-nums">
+                          {job.finished_at > 0
+                            ? formatDateTime(job.finished_at)
+                            : "—"}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {canWrite && isActiveStatus(job.status) ? (
+                            <ConfirmButton
+                              size="sm"
+                              variant="outline"
+                              className="h-8"
+                              confirmLabel="Cancelar?"
+                              loading={pending}
+                              onConfirm={() => {
+                                cancelMutation.mutate(job.id);
+                              }}
+                            >
+                              <XCircle
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                              Cancelar
+                            </ConfirmButton>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">
+                              —
+                            </span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
             )}
           </CardContent>
         </Card>

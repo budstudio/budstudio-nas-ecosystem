@@ -1,19 +1,44 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Database, HardDrive, Layers } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Database,
+  Disc3,
+  HardDrive,
+  Layers,
+  Share2,
+} from "lucide-react";
 import type { EChartsOption } from "echarts";
 import { Chart } from "@/components/Chart";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Field, Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
-import { Progress, usageTone } from "@/components/ui/progress";
+import { Progress } from "@/components/ui/progress";
 import { Segmented, type SegmentedOption } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { TableSkeleton } from "@/components/ui/skeletons";
 import { useChartPalette } from "@/hooks/useBranding";
 import { api, errorMessage } from "@/lib/api";
+import { badgeVariant, progressClass, usageTone } from "@/lib/status";
 import {
   formatAxisTime,
   formatBps,
@@ -47,6 +72,7 @@ export default function StoragePage() {
   const palette = useChartPalette();
   const [range, setRange] = useState<RangeToken>("24h");
   const [selectedVol, setSelectedVol] = useState("");
+  const [selectedArray, setSelectedArray] = useState("");
 
   const summaryQuery = useQuery({
     queryKey: ["storage", "summary"],
@@ -56,10 +82,72 @@ export default function StoragePage() {
 
   const summary = summaryQuery.data;
   const volumes = useMemo(() => summary?.volumes ?? [], [summary]);
-  const arrays = summary?.arrays ?? [];
+  const arrays = useMemo(() => summary?.arrays ?? [], [summary]);
+  const disks = useMemo(() => summary?.disks ?? [], [summary]);
+  const shares = useMemo(() => summary?.shares ?? [], [summary]);
+  const members = useMemo(() => summary?.members ?? [], [summary]);
+
+  const arrayFilter = useMemo(() => {
+    if (selectedArray !== "" && arrays.some((a) => a.name === selectedArray)) {
+      return selectedArray;
+    }
+    return "";
+  }, [selectedArray, arrays]);
+
+  const visibleArrays = useMemo(
+    () => (arrayFilter === "" ? arrays : arrays.filter((a) => a.name === arrayFilter)),
+    [arrays, arrayFilter],
+  );
+
+  const diskRows = useMemo(() => {
+    if (disks.length > 0) {
+      return disks
+        .filter(
+          (disk) =>
+            arrayFilter === "" || disk.arrays.includes(arrayFilter),
+        )
+        .map((disk) => ({
+          key: disk.name,
+          name: disk.name,
+          label: [disk.vendor, disk.model].filter(Boolean).join(" "),
+          type: disk.type,
+          size_bytes: disk.size_bytes,
+          array: disk.arrays.length > 0 ? disk.arrays.join(", ") : "—",
+          status: disk.status,
+          healthy: disk.status === "active" || disk.status === "standby",
+          read_bps: disk.read_bps,
+          write_bps: disk.write_bps,
+        }));
+    }
+    const byArray = new Map(arrays.map((a) => [a.name, a]));
+    return members
+      .filter((m) => arrayFilter === "" || m.array === arrayFilter)
+      .map((m) => {
+        const arr = byArray.get(m.array);
+        const degraded =
+          arr !== undefined &&
+          (arr.state.toLowerCase().includes("degraded") ||
+            arr.active < arr.expected);
+        return {
+          key: `${m.array}-${m.name}`,
+          name: m.name,
+          label: "",
+          type: "",
+          size_bytes: 0,
+          array: m.array,
+          status: arr?.state ?? "desconhecido",
+          healthy: arr !== undefined && !degraded,
+          read_bps: m.read_bps,
+          write_bps: m.write_bps,
+        };
+      });
+  }, [disks, members, arrays, arrayFilter]);
 
   const activeVol = useMemo(() => {
-    if (selectedVol !== "" && volumes.some((vol) => vol.mount === selectedVol)) {
+    if (
+      selectedVol !== "" &&
+      volumes.some((vol) => vol.mount === selectedVol)
+    ) {
       return selectedVol;
     }
     return volumes[0]?.mount ?? "";
@@ -67,12 +155,20 @@ export default function StoragePage() {
 
   const historyQuery = useQuery({
     queryKey: ["storage", "history", range, activeVol],
-    queryFn: ({ signal }) => api.storageHistory(range, activeVol === "" ? undefined : activeVol, signal),
+    queryFn: ({ signal }) =>
+      api.storageHistory(
+        range,
+        activeVol === "" ? undefined : activeVol,
+        signal,
+      ),
     enabled: activeVol !== "",
     refetchInterval: 60000,
   });
 
-  const points = useMemo(() => historyQuery.data?.points ?? [], [historyQuery.data]);
+  const points = useMemo(
+    () => historyQuery.data?.points ?? [],
+    [historyQuery.data],
+  );
 
   const usedOption = useMemo<EChartsOption>(() => {
     return {
@@ -88,14 +184,21 @@ export default function StoragePage() {
       xAxis: {
         type: "time",
         axisLine: { lineStyle: { color: palette.grid } },
-        axisLabel: { color: palette.muted, formatter: (value: number) => formatAxisTime(Math.round(value / 1000)) },
+        axisLabel: {
+          color: palette.muted,
+          formatter: (value: number) =>
+            formatAxisTime(Math.round(value / 1000)),
+        },
         splitLine: { show: false },
       },
       yAxis: {
         type: "value",
         min: 0,
         max: 100,
-        axisLabel: { color: palette.muted, formatter: (value: number) => `${value}%` },
+        axisLabel: {
+          color: palette.muted,
+          formatter: (value: number) => `${value}%`,
+        },
         splitLine: { lineStyle: { color: palette.grid } },
       },
       series: [
@@ -107,7 +210,10 @@ export default function StoragePage() {
           lineStyle: { width: 2, color: palette.primary },
           itemStyle: { color: palette.primary },
           areaStyle: { opacity: 0.08 },
-          data: points.map((p) => [p.ts * 1000, Number(p.used_pct.toFixed(2))] as [number, number]),
+          data: points.map(
+            (p) =>
+              [p.ts * 1000, Number(p.used_pct.toFixed(2))] as [number, number],
+          ),
         },
       ],
     };
@@ -118,7 +224,12 @@ export default function StoragePage() {
       backgroundColor: "transparent",
       color: [palette.read, palette.write],
       grid: { left: 12, right: 16, top: 36, bottom: 8, containLabel: true },
-      legend: { top: 0, right: 0, icon: "roundRect", textStyle: { color: palette.muted } },
+      legend: {
+        top: 0,
+        right: 0,
+        icon: "roundRect",
+        textStyle: { color: palette.muted },
+      },
       tooltip: {
         trigger: "axis",
         backgroundColor: palette.tooltipBg,
@@ -129,12 +240,19 @@ export default function StoragePage() {
       xAxis: {
         type: "time",
         axisLine: { lineStyle: { color: palette.grid } },
-        axisLabel: { color: palette.muted, formatter: (value: number) => formatAxisTime(Math.round(value / 1000)) },
+        axisLabel: {
+          color: palette.muted,
+          formatter: (value: number) =>
+            formatAxisTime(Math.round(value / 1000)),
+        },
         splitLine: { show: false },
       },
       yAxis: {
         type: "value",
-        axisLabel: { color: palette.muted, formatter: (value: number) => formatBytes(value) },
+        axisLabel: {
+          color: palette.muted,
+          formatter: (value: number) => formatBytes(value),
+        },
         splitLine: { lineStyle: { color: palette.grid } },
       },
       series: [
@@ -146,7 +264,9 @@ export default function StoragePage() {
           lineStyle: { width: 2, color: palette.read },
           itemStyle: { color: palette.read },
           areaStyle: { opacity: 0.12 },
-          data: points.map((p) => [p.ts * 1000, p.read_bps] as [number, number]),
+          data: points.map(
+            (p) => [p.ts * 1000, p.read_bps] as [number, number],
+          ),
         },
         {
           name: "Escrita",
@@ -156,7 +276,9 @@ export default function StoragePage() {
           lineStyle: { width: 2, color: palette.write },
           itemStyle: { color: palette.write },
           areaStyle: { opacity: 0.08 },
-          data: points.map((p) => [p.ts * 1000, p.write_bps] as [number, number]),
+          data: points.map(
+            (p) => [p.ts * 1000, p.write_bps] as [number, number],
+          ),
         },
       ],
     };
@@ -177,7 +299,13 @@ export default function StoragePage() {
         offline += 1;
       }
     }
-    return { total, used, pct: total > 0 ? (used / total) * 100 : 0, alerted, offline };
+    return {
+      total,
+      used,
+      pct: total > 0 ? (used / total) * 100 : 0,
+      alerted,
+      offline,
+    };
   }, [volumes]);
 
   return (
@@ -198,7 +326,10 @@ export default function StoragePage() {
         />
       ) : null}
 
-      <section aria-label="Indicadores de armazenamento" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section
+        aria-label="Indicadores de armazenamento"
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
         <StatCard
           label="Espaço usado"
           value={formatPercent(totals.pct)}
@@ -209,14 +340,20 @@ export default function StoragePage() {
         <StatCard
           label="Volumes"
           value={formatCount(volumes.length)}
-          hint={totals.offline > 0 ? `${totals.offline} offline` : "Todos online"}
+          hint={
+            totals.offline > 0 ? `${totals.offline} offline` : "Todos online"
+          }
           icon={<HardDrive className="h-5 w-5" aria-hidden="true" />}
           loading={summaryQuery.isPending}
         />
         <StatCard
           label="Em alerta"
           value={formatCount(totals.alerted)}
-          hint={summary !== undefined ? `Limite de alerta: ${formatPercent(summary.alert_pct, 0)}` : undefined}
+          hint={
+            summary !== undefined
+              ? `Limite de alerta: ${formatPercent(summary.alert_pct, 0)}`
+              : undefined
+          }
           icon={<AlertTriangle className="h-5 w-5" aria-hidden="true" />}
           tone={totals.alerted > 0 ? "warning" : "neutral"}
           loading={summaryQuery.isPending}
@@ -224,7 +361,11 @@ export default function StoragePage() {
         <StatCard
           label="Arrays RAID"
           value={formatCount(arrays.length)}
-          hint={arrays.length > 0 ? arrays.map((a) => `${a.name} ${a.level}`).join(" · ") : "Nenhum array detectado"}
+          hint={
+            arrays.length > 0
+              ? arrays.map((a) => `${a.name} ${a.level}`).join(" · ")
+              : "Nenhum array detectado"
+          }
           icon={<Layers className="h-5 w-5" aria-hidden="true" />}
           loading={summaryQuery.isPending}
         />
@@ -246,21 +387,28 @@ export default function StoragePage() {
         ) : (
           volumes.map((vol) => (
             <Card key={vol.mount} className="flex flex-col">
-              <CardHeader className="flex-row items-start justify-between gap-3">
+              <CardHeader className="flex flex-row items-start justify-between gap-3">
                 <div className="min-w-0">
                   <CardTitle className="flex items-center gap-2 capitalize">
                     {vol.name}
-                    {vol.raid !== undefined ? <Badge tone="accent">{vol.raid}</Badge> : null}
-                    {vol.online ? null : <Badge tone="danger">offline</Badge>}
-                    {vol.alert ? <Badge tone="warning">atenção</Badge> : null}
+                    {vol.raid !== undefined ? (
+                      <Badge variant="secondary">{vol.raid}</Badge>
+                    ) : null}
+                    {vol.online ? null : (
+                      <Badge variant="destructive">offline</Badge>
+                    )}
+                    {vol.alert ? (
+                      <Badge variant="outline">atenção</Badge>
+                    ) : null}
                   </CardTitle>
-                  <p className="truncate font-mono text-xs text-muted">
+                  <p className="truncate font-mono text-xs text-muted-foreground">
                     {vol.mount} · {vol.device || "—"} · {vol.fstype || "—"}
                   </p>
                 </div>
                 {vol.raid_state !== undefined ? (
-                  <span className="shrink-0 text-right text-xs text-muted">
-                    RAID: <span className="text-foreground">{vol.raid_state}</span>
+                  <span className="shrink-0 text-right text-xs text-muted-foreground">
+                    RAID:{" "}
+                    <span className="text-foreground">{vol.raid_state}</span>
                   </span>
                 ) : null}
               </CardHeader>
@@ -270,39 +418,69 @@ export default function StoragePage() {
                     <span className="text-[28px] font-semibold leading-8 tracking-[-0.03em] tabular-nums">
                       {vol.online ? formatPercent(vol.usage.used_pct) : "—"}
                     </span>
-                    <span className="text-xs tabular-nums text-muted">
-                      {formatBytes(vol.usage.used_bytes)} / {formatBytes(vol.usage.total_bytes)}
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {formatBytes(vol.usage.used_bytes)} /{" "}
+                      {formatBytes(vol.usage.total_bytes)}
                     </span>
                   </div>
-                  <Progress value={vol.online ? vol.usage.used_pct : 0} tone={usageTone(vol.usage.used_pct)} label={`Uso de ${vol.name}`} />
-                  <p className="text-xs text-muted">
-                    Livre para usuários: <span className="tabular-nums text-body">{formatBytes(vol.usage.avail_bytes)}</span>
+                  <Progress
+                    value={vol.online ? vol.usage.used_pct : 0}
+                    aria-label={`Uso de ${vol.name}`}
+                    className={progressClass(usageTone(vol.usage.used_pct))}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Livre para usuários:{" "}
+                    <span className="tabular-nums text-muted-foreground">
+                      {formatBytes(vol.usage.avail_bytes)}
+                    </span>
                   </p>
                 </div>
 
                 {vol.progress !== undefined ? (
-                  <div className="flex flex-col gap-1.5 rounded-md border border-border bg-surface-2 p-3">
+                  <div className="flex flex-col gap-1.5 rounded-md border border-border bg-muted p-3">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-body">RAID · {vol.progress.kind}</span>
-                      <span className="tabular-nums text-foreground">{formatPercent(vol.progress.pct)}</span>
+                      <span className="text-muted-foreground">
+                        RAID · {vol.progress.kind}
+                      </span>
+                      <span className="tabular-nums text-foreground">
+                        {formatPercent(vol.progress.pct)}
+                      </span>
                     </div>
-                    <Progress value={vol.progress.pct} tone="warning" size="sm" label="Progresso do RAID" />
+                    <Progress
+                      value={vol.progress.pct}
+                      aria-label="Progresso do RAID"
+                      className={progressClass("warning", "sm")}
+                    />
                   </div>
                 ) : null}
 
                 <div className="mt-auto grid grid-cols-2 gap-3 border-t border-border pt-4 text-sm">
                   <div className="flex items-center gap-2">
-                    <ArrowDownToLine className="h-4 w-4 text-muted" aria-hidden="true" />
+                    <ArrowDownToLine
+                      className="h-4 w-4 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                     <div>
-                      <p className="font-mono text-eyebrow uppercase text-muted">Leitura</p>
-                      <p className="tabular-nums font-medium">{formatBps(vol.read_bps)}</p>
+                      <p className="font-mono text-xs font-medium uppercase text-muted-foreground">
+                        Leitura
+                      </p>
+                      <p className="tabular-nums font-medium">
+                        {formatBps(vol.read_bps)}
+                      </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <ArrowUpFromLine className="h-4 w-4 text-muted" aria-hidden="true" />
+                    <ArrowUpFromLine
+                      className="h-4 w-4 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                     <div>
-                      <p className="font-mono text-eyebrow uppercase text-muted">Escrita</p>
-                      <p className="tabular-nums font-medium">{formatBps(vol.write_bps)}</p>
+                      <p className="font-mono text-xs font-medium uppercase text-muted-foreground">
+                        Escrita
+                      </p>
+                      <p className="tabular-nums font-medium">
+                        {formatBps(vol.write_bps)}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -312,55 +490,365 @@ export default function StoragePage() {
         )}
       </section>
 
-      {arrays.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Arrays RAID</CardTitle>
-            <CardDescription>Estado derivado de /proc/mdstat</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4 md:grid-cols-2">
-            {arrays.map((array) => (
-              <div key={array.name} className="flex flex-col gap-2 rounded-xl border border-border bg-surface-2/50 p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-sm font-medium text-foreground">/dev/{array.name}</span>
-                  <div className="flex items-center gap-1.5">
-                    <Badge tone="outline">{array.level}</Badge>
-                    <Badge tone={array.state.toLowerCase().includes("degraded") ? "warning" : "neutral"}>{array.state}</Badge>
-                  </div>
-                </div>
-                <p className="text-xs text-muted">
-                  Membros ativos: <span className="tabular-nums text-body">{array.active}/{array.expected}</span>
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {array.members.map((member) => (
-                    <span key={member} className="rounded-md border border-border bg-surface px-2 py-0.5 font-mono text-[11px] text-body">
-                      {member}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Share2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Compartilhamentos SMB
+          </CardTitle>
+          <CardDescription>
+            Shares ativos em smb.conf com uso do volume de origem
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {summaryQuery.isPending ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              <Skeleton className="h-28 w-full rounded-xl" />
+              <Skeleton className="h-28 w-full rounded-xl" />
+            </div>
+          ) : shares.length === 0 ? (
+            <EmptyState
+              title="Nenhum compartilhamento SMB encontrado"
+              description="Nenhum share com path foi lido de /etc/samba/smb.conf."
+            />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {shares.map((share) => (
+                <div
+                  key={share.name}
+                  className="flex flex-col gap-2 rounded-xl border border-border bg-muted/50 p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-mono text-sm font-medium text-foreground">
+                      {share.name}
                     </span>
-                  ))}
-                </div>
-                {array.progress !== undefined ? (
-                  <div className="flex flex-col gap-1">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-body">{array.progress.kind}</span>
-                      <span className="tabular-nums">{formatPercent(array.progress.pct)}</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {share.read_only ? (
+                        <Badge variant="outline">somente leitura</Badge>
+                      ) : (
+                        <Badge variant="secondary">leitura/escrita</Badge>
+                      )}
+                      <Badge
+                        variant={badgeVariant(
+                          share.online ? "success" : "danger",
+                        )}
+                      >
+                        {share.online ? "online" : "offline"}
+                      </Badge>
                     </div>
-                    <Progress value={array.progress.pct} tone="warning" size="sm" label="Progresso do array" />
                   </div>
-                ) : null}
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      ) : null}
+                  <p
+                    className="truncate font-mono text-xs text-muted-foreground"
+                    title={share.path}
+                  >
+                    {share.path}
+                  </p>
+                  {share.comment !== undefined && share.comment !== "" ? (
+                    <p className="text-xs text-muted-foreground">
+                      {share.comment}
+                    </p>
+                  ) : null}
+                  {share.usage !== undefined ? (
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-baseline justify-between text-xs">
+                        <span className="tabular-nums">
+                          {formatBytes(share.usage.used_bytes)} /{" "}
+                          {formatBytes(share.usage.total_bytes)}
+                        </span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {formatPercent(share.usage.used_pct)}
+                        </span>
+                      </div>
+                      <Progress
+                        value={share.usage.used_pct}
+                        aria-label={`Uso do share ${share.name}`}
+                        className={progressClass(
+                          usageTone(share.usage.used_pct),
+                          "sm",
+                        )}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
-        <CardHeader className="flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              Arrays RAID
+            </CardTitle>
+            <CardDescription>
+              {arrayFilter !== ""
+                ? `/dev/${arrayFilter} · estado derivado de /proc/mdstat`
+                : "Estado derivado de /proc/mdstat"}
+            </CardDescription>
+          </div>
+          <Field label="Array RAID" htmlFor="storage-array" className="w-56">
+            <Select
+              id="storage-array"
+              value={arrayFilter}
+              disabled={summaryQuery.isPending || arrays.length === 0}
+              onChange={(event) => {
+                setSelectedArray(event.target.value);
+              }}
+            >
+              <option value="">
+                {arrays.length === 0 ? "Nenhum array" : "Todos os arrays"}
+              </option>
+              {arrays.map((array) => (
+                <option key={array.name} value={array.name}>
+                  /dev/{array.name} · {array.level} · {array.state}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </CardHeader>
+        <CardContent>
+          {summaryQuery.isPending ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              <Skeleton className="h-32 w-full rounded-xl" />
+              <Skeleton className="h-32 w-full rounded-xl" />
+            </div>
+          ) : arrays.length === 0 ? (
+            <EmptyState
+              title="Nenhum array RAID detectado"
+              description="Nenhum dispositivo md foi encontrado em /proc/mdstat."
+            />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {visibleArrays.map((array) => {
+                const degraded =
+                  array.state.toLowerCase().includes("degraded") ||
+                  array.active < array.expected;
+                return (
+                  <div
+                    key={array.name}
+                    className="flex flex-col gap-3 rounded-xl border border-border bg-muted/50 p-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-sm font-medium text-foreground">
+                        /dev/{array.name}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant="outline">{array.level}</Badge>
+                        <Badge variant={badgeVariant(degraded ? "warning" : "success")}>
+                          {array.state}
+                        </Badge>
+                      </div>
+                    </div>
+                    {array.usage !== undefined ? (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-xs text-muted-foreground">
+                            Espaço usado no array
+                            {array.mount !== undefined
+                              ? ` (${array.mount})`
+                              : ""}
+                          </span>
+                          <span className="text-xs tabular-nums">
+                            {formatPercent(array.usage.used_pct)}
+                          </span>
+                        </div>
+                        <Progress
+                          value={array.usage.used_pct}
+                          aria-label={`Uso do array ${array.name}`}
+                          className={progressClass(
+                            usageTone(array.usage.used_pct),
+                            "sm",
+                          )}
+                        />
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                          {formatBytes(array.usage.used_bytes)} de{" "}
+                          {formatBytes(array.usage.total_bytes)} · livre{" "}
+                          {formatBytes(array.usage.avail_bytes)}
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Array sem filesystem montado
+                        {array.size_bytes !== undefined &&
+                        array.size_bytes > 0
+                          ? ` · ${formatBytes(array.size_bytes)}`
+                          : ""}
+                      </p>
+                    )}
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>
+                        Membros ativos:{" "}
+                        <span className="tabular-nums text-foreground">
+                          {array.active}/{array.expected}
+                        </span>
+                      </span>
+                      <span>
+                        {array.device ?? `/dev/${array.name}`} ·{" "}
+                        {array.members.length} disco(s)
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(array.member_details ?? []).length > 0
+                        ? (array.member_details ?? []).map((member) => (
+                            <span
+                              key={`${member.name}-${member.slot}`}
+                              title={[
+                                member.model,
+                                member.size_bytes !== undefined &&
+                                member.size_bytes > 0
+                                  ? formatBytes(member.size_bytes)
+                                  : undefined,
+                                `estado: ${member.state}`,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                              className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+                            >
+                              <Disc3 className="size-3" aria-hidden="true" />
+                              {member.name}
+                              {member.state !== "active" ? (
+                                <span className="text-warning">
+                                  {member.state}
+                                </span>
+                              ) : null}
+                            </span>
+                          ))
+                        : array.members.map((member) => (
+                            <span
+                              key={member}
+                              className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+                            >
+                              <Disc3 className="size-3" aria-hidden="true" />
+                              {member}
+                            </span>
+                          ))}
+                    </div>
+                    {array.progress !== undefined ? (
+                      <div className="flex flex-col gap-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-muted-foreground">
+                            {array.progress.kind}
+                          </span>
+                          <span className="tabular-nums">
+                            {formatPercent(array.progress.pct)}
+                          </span>
+                        </div>
+                        <Progress
+                          value={array.progress.pct}
+                          aria-label="Progresso do array"
+                          className={progressClass("warning", "sm")}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Disc3 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Status dos discos
+          </CardTitle>
+          <CardDescription>
+            Membros RAID e throughput por disco{" "}
+            {arrayFilter !== "" ? `· /dev/${arrayFilter}` : ""}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          {summaryQuery.isPending ? (
+            <TableSkeleton rows={3} />
+          ) : diskRows.length === 0 ? (
+            <EmptyState
+              title="Nenhum disco de array encontrado"
+              description="Os discos membros aparecem quando há um array md ativo."
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Disco</TableHead>
+                  <TableHead>Modelo / tipo</TableHead>
+                  <TableHead className="text-right">Capacidade</TableHead>
+                  <TableHead>Array</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead className="text-right">Leitura</TableHead>
+                  <TableHead className="text-right">Escrita</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {diskRows.map((disk) => (
+                  <TableRow key={disk.key}>
+                    <TableCell className="font-mono text-xs">
+                      /dev/{disk.name}
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {disk.label !== "" ? disk.label : "—"}
+                      {disk.type !== "" ? (
+                        <span className="text-muted-foreground">
+                          {" · "}
+                          {disk.type}
+                        </span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {disk.size_bytes > 0
+                        ? formatBytes(disk.size_bytes)
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {disk.array}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={badgeVariant(
+                          disk.status === "degraded"
+                            ? "danger"
+                            : disk.healthy
+                              ? "success"
+                              : "warning",
+                        )}
+                      >
+                        {disk.status === "active"
+                          ? "Ativo"
+                          : disk.status === "degraded"
+                            ? "Degradado"
+                            : disk.status === "standby"
+                              ? "Livre"
+                              : disk.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatBps(disk.read_bps)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatBps(disk.write_bps)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <CardTitle>Histórico do volume</CardTitle>
             <CardDescription>
               {activeVol !== "" ? (
                 <>
-                  <span className="font-mono">{activeVol}</span> · período {range} · atualizado {formatDateTime(summary?.generated ?? "")}
+                  <span className="font-mono">{activeVol}</span> · período{" "}
+                  {range} · atualizado{" "}
+                  {formatDateTime(summary?.generated ?? "")}
                 </>
               ) : (
                 "Selecione um volume para ver o histórico"
@@ -377,7 +865,9 @@ export default function StoragePage() {
                   setSelectedVol(event.target.value);
                 }}
               >
-                {volumes.length === 0 ? <option value="">Nenhum volume</option> : null}
+                {volumes.length === 0 ? (
+                  <option value="">Nenhum volume</option>
+                ) : null}
                 {volumes.map((vol) => (
                   <option key={vol.mount} value={vol.mount}>
                     {vol.mount}
@@ -385,12 +875,20 @@ export default function StoragePage() {
                 ))}
               </Select>
             </Field>
-            <Segmented options={RANGE_OPTIONS} value={range} onChange={setRange} ariaLabel="Período do histórico" />
+            <Segmented
+              options={RANGE_OPTIONS}
+              value={range}
+              onChange={setRange}
+              ariaLabel="Período do histórico"
+            />
           </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-6">
           {activeVol === "" ? (
-            <EmptyState title="Sem volume selecionado" description="Nenhum volume disponível para consulta." />
+            <EmptyState
+              title="Sem volume selecionado"
+              description="Nenhum volume disponível para consulta."
+            />
           ) : historyQuery.error !== null ? (
             <ErrorState
               message={`Falha ao carregar histórico: ${errorMessage(historyQuery.error)}`}
@@ -411,12 +909,24 @@ export default function StoragePage() {
           ) : (
             <>
               <div>
-                <p className="font-mono text-eyebrow uppercase text-muted">Uso do volume</p>
-                <Chart option={usedOption} height={220} ariaLabel="Gráfico de uso percentual do volume" />
+                <p className="font-mono text-xs font-medium uppercase text-muted-foreground">
+                  Uso do volume
+                </p>
+                <Chart
+                  option={usedOption}
+                  height={220}
+                  ariaLabel="Gráfico de uso percentual do volume"
+                />
               </div>
               <div>
-                <p className="font-mono text-eyebrow uppercase text-muted">Throughput</p>
-                <Chart option={ioOption} height={240} ariaLabel="Gráfico de leitura e escrita do volume" />
+                <p className="font-mono text-xs font-medium uppercase text-muted-foreground">
+                  Throughput
+                </p>
+                <Chart
+                  option={ioOption}
+                  height={240}
+                  ariaLabel="Gráfico de leitura e escrita do volume"
+                />
               </div>
             </>
           )}

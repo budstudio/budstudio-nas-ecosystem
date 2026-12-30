@@ -227,6 +227,42 @@ func Publish(bus *events.Client, ev events.Event) {
 	_ = bus.Publish(ev)
 }
 
+// PublishActivity sends a user-action event that nas-core records in the
+// activity module.
+func PublishActivity(bus *events.Client, user, kind, action, path, source, client, detail string) {
+	if bus == nil {
+		return
+	}
+	data, err := json.Marshal(map[string]string{
+		"user": user, "kind": kind, "action": action, "path": path,
+		"source": source, "client": client, "detail": detail,
+	})
+	if err != nil {
+		return
+	}
+	Publish(bus, events.Event{Type: "activity.event", Permission: "activity:read", Data: data})
+}
+
+// ClientIP returns the caller address forwarded by nas-core.
+func ClientIP(r *http.Request) string {
+	if raw := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); raw != "" {
+		if i := strings.Index(raw, ","); i >= 0 {
+			raw = raw[:i]
+		}
+		if raw = strings.TrimSpace(raw); raw != "" {
+			return raw
+		}
+	}
+	if raw := strings.TrimSpace(r.Header.Get("X-Real-IP")); raw != "" {
+		return raw
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
 // ParseDurationRange maps a range token to a duration.
 func ParseDurationRange(raw string, def time.Duration) time.Duration {
 	switch raw {

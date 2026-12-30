@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/budstudio/nas-ecosystem/internal/events"
 	"github.com/budstudio/nas-ecosystem/internal/modulekit"
 	"github.com/budstudio/nas-ecosystem/internal/safepath"
 	"github.com/budstudio/nas-ecosystem/internal/sysinfo"
@@ -30,10 +31,12 @@ type filesConfig struct {
 }
 
 type filesModule struct {
-	db    *sql.DB
-	log   *slog.Logger
-	roots []string
-	cfg   filesConfig
+	db        *sql.DB
+	log       *slog.Logger
+	bus       *events.Client
+	roots     []string
+	rootInfos []fileRoot
+	cfg       filesConfig
 }
 
 type linkRecord struct {
@@ -82,7 +85,11 @@ CREATE INDEX IF NOT EXISTS files_owner ON links(owner);`); err != nil {
 	if cfg.MaxItems <= 0 {
 		cfg.MaxItems = 250000
 	}
-	return &filesModule{db: db, log: o.Logger, roots: cfg.Roots, cfg: cfg}, nil
+	resolved, infos := resolveFileRoots(cfg.Roots)
+	if len(resolved) > 0 {
+		cfg.Roots = resolved
+	}
+	return &filesModule{db: db, log: o.Logger, bus: o.Bus, roots: cfg.Roots, rootInfos: infos, cfg: cfg}, nil
 }
 
 func (f *filesModule) ID() string { return "files" }
@@ -93,6 +100,18 @@ func (f *filesModule) Handler() http.Handler {
 		modulekit.JSON(w, http.StatusOK, map[string]any{"ok": true, "module": "files", "version": modulekit.Version})
 	})
 	mux.HandleFunc("GET /roots", f.handleRoots)
+	mux.HandleFunc("GET /browse", f.handleBrowse)
+	mux.HandleFunc("GET /raw", f.handleRaw)
+	mux.HandleFunc("GET /text", f.handleText)
+	mux.HandleFunc("POST /mkdir", f.handleMkdir)
+	mux.HandleFunc("POST /rename", f.handleRename)
+	mux.HandleFunc("POST /delete", f.handleDelete)
+	mux.HandleFunc("POST /write", f.handleWrite)
+	mux.HandleFunc("GET /archive", f.handleArchive)
+	mux.HandleFunc("POST /compress", f.handleCompress)
+	mux.HandleFunc("POST /extract", f.handleExtract)
+	mux.HandleFunc("POST /copy", f.handleCopy)
+	mux.HandleFunc("POST /move", f.handleMove)
 	mux.HandleFunc("GET /links", f.handleList)
 	mux.HandleFunc("POST /links", f.handleCreate)
 	mux.HandleFunc("GET /links/{token}", f.handleGet)
@@ -106,13 +125,12 @@ func (f *filesModule) Start(_ context.Context) {}
 func (f *filesModule) Close() error { return f.db.Close() }
 
 func (f *filesModule) handleRoots(w http.ResponseWriter, r *http.Request) {
-	out := []map[string]any{}
-	for _, root := range f.roots {
-		item := map[string]any{"path": root}
-		if u, err := sysinfo.StatFS(root); err == nil {
-			item["usage"] = u
+	out := make([]fileRoot, 0, len(f.rootInfos))
+	for _, root := range f.rootInfos {
+		if u, err := sysinfo.StatFS(root.Path); err == nil {
+			root.Usage = &u
 		}
-		out = append(out, item)
+		out = append(out, root)
 	}
 	modulekit.JSON(w, http.StatusOK, map[string]any{"roots": out})
 }
@@ -206,6 +224,7 @@ func (f *filesModule) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.log.Info("files: link created", "owner", id.User, "path", real)
+	modulekit.PublishActivity(f.bus, id.User, "files", "link.create", real, "web", modulekit.ClientIP(r), body.Label)
 	modulekit.JSON(w, http.StatusCreated, map[string]any{
 		"token": token, "owner": id.User, "path": real, "label": body.Label,
 		"n_items": items, "total_bytes": total, "created_at": now.Unix(),
@@ -256,6 +275,7 @@ func (f *filesModule) handleRevoke(w http.ResponseWriter, r *http.Request) {
 		modulekit.Fail(w, http.StatusInternalServerError, "could not revoke link")
 		return
 	}
+	modulekit.PublishActivity(f.bus, id.User, "files", "link.revoke", l.Path, "web", modulekit.ClientIP(r), l.Label)
 	modulekit.JSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -288,6 +308,7 @@ func (f *filesModule) handleDownload(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = filepath.Base(real)
 	}
+	modulekit.PublishActivity(f.bus, l.Owner, "files", "download", l.Path, "link", modulekit.ClientIP(r), name)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")

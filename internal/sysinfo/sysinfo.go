@@ -213,15 +213,24 @@ func StatFS(path string) (Usage, error) {
 	return u, nil
 }
 
+// RAIDMember describes one member slot in a MD array.
+type RAIDMember struct {
+	Name  string `json:"name"`
+	Slot  int    `json:"slot"`
+	State string `json:"state"`
+}
+
 // RAIDArray is derived from /proc/mdstat.
 type RAIDArray struct {
-	Name     string    `json:"name"`
-	Level    string    `json:"level"`
-	State    string    `json:"state"`
-	Members  []string  `json:"members"`
-	Expected int       `json:"expected"`
-	Active   int       `json:"active"`
-	Progress *Progress `json:"progress,omitempty"`
+	Name          string       `json:"name"`
+	Level         string       `json:"level"`
+	State         string       `json:"state"`
+	Members       []string     `json:"members"`
+	MemberDetails []RAIDMember `json:"member_details,omitempty"`
+	Expected      int          `json:"expected"`
+	Active        int          `json:"active"`
+	SizeBytes     uint64       `json:"size_bytes,omitempty"`
+	Progress      *Progress    `json:"progress,omitempty"`
 }
 
 // Progress is a resync/recovery/check status.
@@ -262,11 +271,27 @@ func parseMDStat(data string) []RAIDArray {
 					arr.Level = tok
 					continue
 				}
-				if strings.Contains(tok, "[") {
-					name := tok[:strings.Index(tok, "[")]
-					if name != "" {
-						arr.Members = append(arr.Members, name)
+				if idx := strings.Index(tok, "["); idx > 0 {
+					name := tok[:idx]
+					arr.Members = append(arr.Members, name)
+					member := RAIDMember{Name: name, State: "active"}
+					restTok := tok[idx:]
+					if end := strings.Index(restTok, "]"); end > 1 {
+						if slot, err := strconv.Atoi(restTok[1:end]); err == nil {
+							member.Slot = slot
+						}
+						flags := restTok[end+1:]
+						if strings.Contains(flags, "(F)") {
+							member.State = "faulty"
+						} else if strings.Contains(flags, "(S)") {
+							member.State = "spare"
+						} else if strings.Contains(flags, "(W)") {
+							member.State = "write_mostly"
+						} else if strings.Contains(flags, "(R)") {
+							member.State = "replacement"
+						}
 					}
+					arr.MemberDetails = append(arr.MemberDetails, member)
 				}
 			}
 			arr.Active = len(arr.Members)
@@ -277,6 +302,29 @@ func parseMDStat(data string) []RAIDArray {
 		}
 		if cur < 0 {
 			continue
+		}
+		if arr := &out[cur]; arr.SizeBytes == 0 {
+			for i, tok := range fields {
+				if tok == "blocks" && i > 0 {
+					if blocks, err := strconv.ParseUint(fields[i-1], 10, 64); err == nil {
+						arr.SizeBytes = blocks * 1024
+					}
+					break
+				}
+			}
+		}
+		if i := strings.Index(trimmed, "["); i >= 0 {
+			if end := strings.Index(trimmed[i:], "]"); end > 2 {
+				spec := trimmed[i+1 : i+end]
+				if slash := strings.Index(spec, "/"); slash > 0 {
+					if expected, err1 := strconv.Atoi(spec[:slash]); err1 == nil {
+						if active, err2 := strconv.Atoi(spec[slash+1:]); err2 == nil {
+							out[cur].Expected = expected
+							out[cur].Active = active
+						}
+					}
+				}
+			}
 		}
 		for _, kind := range []string{"resync", "recovery", "reshape", "check"} {
 			marker := kind + " ="

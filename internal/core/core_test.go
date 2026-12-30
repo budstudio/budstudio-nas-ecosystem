@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,6 +122,20 @@ func (e *testEnv) login(t *testing.T, user, pass string) (int, map[string]any) {
 	resp, body := e.do(t, http.MethodPost, "/api/auth/login",
 		[]byte(`{"username":"`+user+`","password":"`+pass+`"}`), nil)
 	return resp.StatusCode, body
+}
+
+func TestSecurityHeadersAllowDocumentWasm(t *testing.T) {
+	e := newTestServer(t)
+	resp, _ := e.do(t, http.MethodGet, "/", nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("index status: %d", resp.StatusCode)
+	}
+	csp := resp.Header.Get("Content-Security-Policy")
+	for _, directive := range []string{"'wasm-unsafe-eval'", "worker-src 'self' blob:"} {
+		if !strings.Contains(csp, directive) {
+			t.Fatalf("CSP missing %q: %q", directive, csp)
+		}
+	}
 }
 
 func TestAuthFlowAndAuthorization(t *testing.T) {

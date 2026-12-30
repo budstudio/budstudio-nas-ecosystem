@@ -6,6 +6,7 @@ import type { NasEvent } from "@/types/api";
 interface EventsContextValue {
   events: NasEvent[];
   connected: boolean;
+  loading: boolean;
 }
 
 const EventsContext = createContext<EventsContextValue | null>(null);
@@ -20,12 +21,15 @@ const MAX_EVENTS = 100;
 export function EventsProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
   const [events, setEvents] = useState<NasEvent[]>([]);
   const [connected, setConnected] = useState(false);
+  const [loading, setLoading] = useState(enabled);
 
   useEffect(() => {
     if (!enabled) {
       setConnected(false);
+      setLoading(false);
       return;
     }
+    setLoading(true);
     const source = new EventSource(withBase("/api/events/stream"), { withCredentials: true });
 
     const listener = (event: Event) => {
@@ -41,9 +45,11 @@ export function EventsProvider({ children, enabled }: { children: ReactNode; ena
 
     source.onopen = () => {
       setConnected(true);
+      setLoading(false);
     };
     source.onerror = () => {
       setConnected(false);
+      setLoading(false);
     };
     source.onmessage = listener;
     for (const type of KNOWN_EVENT_TYPES) {
@@ -56,7 +62,10 @@ export function EventsProvider({ children, enabled }: { children: ReactNode; ena
     };
   }, [enabled]);
 
-  const value = useMemo<EventsContextValue>(() => ({ events, connected }), [events, connected]);
+  const value = useMemo<EventsContextValue>(
+    () => ({ events, connected, loading }),
+    [events, connected, loading],
+  );
 
   return <EventsContext.Provider value={value}>{children}</EventsContext.Provider>;
 }

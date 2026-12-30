@@ -103,24 +103,6 @@ function TableCaption({
   )
 }
 
-/**
- * Convenience wrapper: renders a full Table → TableHeader → TableBody
- * structure. Used by pages that import { TableWrap, Tr, Th, Td }.
- */
-function TableWrap({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      className={cn("relative w-full overflow-x-auto rounded-xl border", className)}
-      {...props}
-    />
-  )
-}
-
-/** Shorthand aliases for concise JSX in page files */
-const Tr = TableRow
-const Th = TableHead
-const Td = TableCell
-
 export {
   Table,
   TableHeader,
@@ -130,9 +112,4 @@ export {
   TableRow,
   TableCell,
   TableCaption,
-  /* ── Backwards-compat shorthand exports ── */
-  TableWrap,
-  Tr,
-  Th,
-  Td,
 }

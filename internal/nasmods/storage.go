@@ -21,14 +21,16 @@ type storageConfig struct {
 	Mounts      []string `json:"mounts"`
 	IncludeRoot bool     `json:"include_root"`
 	AlertPct    float64  `json:"alert_pct"`
+	SMBConf     string   `json:"smb_conf"`
 }
 
 type storageModule struct {
-	db     *sql.DB
-	log    *slog.Logger
-	bus    *events.Client
-	mounts []string
-	alert  float64
+	db      *sql.DB
+	log     *slog.Logger
+	bus     *events.Client
+	mounts  []string
+	alert   float64
+	smbConf string
 
 	mu       sync.Mutex
 	prevDisk map[string]sysinfo.DiskIO
@@ -54,7 +56,7 @@ CREATE TABLE IF NOT EXISTS samples(
 		_ = db.Close()
 		return nil, err
 	}
-	cfg := storageConfig{IncludeRoot: true, AlertPct: 90}
+	cfg := storageConfig{IncludeRoot: true, AlertPct: 90, SMBConf: "/etc/samba/smb.conf"}
 	if err := modulekit.LoadConfig(filepath.Join(o.EtcDir, "storage.json"), &cfg); err != nil {
 		o.Logger.Warn("storage: invalid config, using defaults", "err", err)
 	}
@@ -64,9 +66,13 @@ CREATE TABLE IF NOT EXISTS samples(
 	if cfg.AlertPct <= 0 || cfg.AlertPct > 100 {
 		cfg.AlertPct = 90
 	}
+	if strings.TrimSpace(cfg.SMBConf) == "" {
+		cfg.SMBConf = "/etc/samba/smb.conf"
+	}
 	return &storageModule{
 		db: db, log: o.Logger, bus: o.Bus, mounts: cfg.Mounts, alert: cfg.AlertPct,
-		rates: map[string]sysinfo.DiskIO{}, lastFire: map[string]time.Time{},
+		smbConf: cfg.SMBConf,
+		rates:   map[string]sysinfo.DiskIO{}, lastFire: map[string]time.Time{},
 	}, nil
 }
 
@@ -103,6 +109,9 @@ func (s *storageModule) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /summary", s.handleSummary)
 	mux.HandleFunc("GET /history", s.handleHistory)
+	mux.HandleFunc("GET /arrays", s.handleArrays)
+	mux.HandleFunc("GET /disks", s.handleDisks)
+	mux.HandleFunc("GET /shares", s.handleShares)
 	return modulekit.RequireIdentity(mux)
 }
 
@@ -166,7 +175,33 @@ func bpsDelta(now, old uint64, seconds float64) uint64 {
 	return uint64(float64(now-old) / seconds)
 }
 
-func (s *storageModule) handleSummary(w http.ResponseWriter, r *http.Request) {
+type storageSnapshot struct {
+	generated time.Time
+	volumes   []volumeView
+	arrays    []arrayView
+	disks     []diskView
+	shares    []shareView
+	members   []map[string]any
+	system    sysinfo.Usage
+	alertPct  float64
+}
+
+type volumeView struct {
+	Name      string            `json:"name"`
+	Mount     string            `json:"mount"`
+	Device    string            `json:"device"`
+	FSType    string            `json:"fstype"`
+	Usage     sysinfo.Usage     `json:"usage"`
+	ReadBps   uint64            `json:"read_bps"`
+	WriteBps  uint64            `json:"write_bps"`
+	Online    bool              `json:"online"`
+	Alert     bool              `json:"alert"`
+	RAID      string            `json:"raid,omitempty"`
+	RAIDState string            `json:"raid_state,omitempty"`
+	Progress  *sysinfo.Progress `json:"progress,omitempty"`
+}
+
+func (s *storageModule) snapshot() storageSnapshot {
 	rates := s.diskRates()
 	mounts, _ := sysinfo.Mounts()
 	fsOf := map[string]string{}
@@ -176,27 +211,13 @@ func (s *storageModule) handleSummary(w http.ResponseWriter, r *http.Request) {
 		devOf[m.Mountpoint] = m.Device
 	}
 
-	type volume struct {
-		Name      string            `json:"name"`
-		Mount     string            `json:"mount"`
-		Device    string            `json:"device"`
-		FSType    string            `json:"fstype"`
-		Usage     sysinfo.Usage     `json:"usage"`
-		ReadBps   uint64            `json:"read_bps"`
-		WriteBps  uint64            `json:"write_bps"`
-		Online    bool              `json:"online"`
-		Alert     bool              `json:"alert"`
-		RAID      string            `json:"raid,omitempty"`
-		RAIDState string            `json:"raid_state,omitempty"`
-		Progress  *sysinfo.Progress `json:"progress,omitempty"`
-	}
 	arrays, _ := sysinfo.MDStat()
 	byDevice := map[string]sysinfo.RAIDArray{}
 	for _, a := range arrays {
 		byDevice["/dev/"+a.Name] = a
 	}
 
-	volumes := make([]volume, 0, len(s.mounts))
+	volumes := make([]volumeView, 0, len(s.mounts))
 	for _, mount := range s.mounts {
 		u, err := sysinfo.StatFS(mount)
 		dev := devOf[mount]
@@ -204,7 +225,7 @@ func (s *storageModule) handleSummary(w http.ResponseWriter, r *http.Request) {
 		if mount == "/" {
 			name = "sistema"
 		}
-		vol := volume{
+		vol := volumeView{
 			Name: name, Mount: mount, Device: dev, FSType: fsOf[mount],
 			Usage: u, Online: err == nil,
 			Alert:    err == nil && u.UsedPct >= s.alert,
@@ -232,6 +253,11 @@ func (s *storageModule) handleSummary(w http.ResponseWriter, r *http.Request) {
 		s.emitAlert(vol.Mount, vol.Alert, u.UsedPct)
 	}
 
+	blockDevices, _ := sysinfo.BlockDevices()
+	arrayViews := buildArrays(arrays, mounts, blockDevices, rates)
+	diskViews := buildDisks(blockDevices, arrays, rates)
+	shares := buildShares(s.smbConf, mounts)
+
 	members := []map[string]any{}
 	for _, a := range arrays {
 		for _, name := range a.Members {
@@ -243,14 +269,40 @@ func (s *storageModule) handleSummary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	systemUsage, _ := sysinfo.StatFS("/")
+	return storageSnapshot{
+		generated: time.Now().UTC(), volumes: volumes, arrays: arrayViews,
+		disks: diskViews, shares: shares, members: members,
+		system: systemUsage, alertPct: s.alert,
+	}
+}
+
+func (s *storageModule) handleSummary(w http.ResponseWriter, r *http.Request) {
+	snap := s.snapshot()
 	modulekit.JSON(w, http.StatusOK, map[string]any{
-		"generated": time.Now().UTC(),
-		"volumes":   volumes,
-		"arrays":    arrays,
-		"members":   members,
-		"system":    systemUsage,
-		"alert_pct": s.alert,
+		"generated": snap.generated,
+		"volumes":   snap.volumes,
+		"arrays":    snap.arrays,
+		"disks":     snap.disks,
+		"shares":    snap.shares,
+		"members":   snap.members,
+		"system":    snap.system,
+		"alert_pct": snap.alertPct,
 	})
+}
+
+func (s *storageModule) handleArrays(w http.ResponseWriter, r *http.Request) {
+	snap := s.snapshot()
+	modulekit.JSON(w, http.StatusOK, map[string]any{"generated": snap.generated, "arrays": snap.arrays})
+}
+
+func (s *storageModule) handleDisks(w http.ResponseWriter, r *http.Request) {
+	snap := s.snapshot()
+	modulekit.JSON(w, http.StatusOK, map[string]any{"generated": snap.generated, "disks": snap.disks})
+}
+
+func (s *storageModule) handleShares(w http.ResponseWriter, r *http.Request) {
+	snap := s.snapshot()
+	modulekit.JSON(w, http.StatusOK, map[string]any{"generated": snap.generated, "shares": snap.shares})
 }
 
 func (s *storageModule) emitAlert(mount string, alert bool, pct float64) {

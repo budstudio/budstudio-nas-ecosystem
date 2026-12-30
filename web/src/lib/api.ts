@@ -7,7 +7,14 @@ import type {
   CreateLinkRequest,
   CreateLinkResponse,
   CreateTransferRequest,
+  FilePathRequest,
+  FilesBrowseResponse,
+  FilesDeleteResponse,
+  FilesExtractResponse,
+  FilesPathsRequest,
   FilesRootsResponse,
+  FilesTextResponse,
+  FilesWriteResponse,
   IntegrationJobsResponse,
   LinksResponse,
   LoginResponse,
@@ -168,6 +175,8 @@ export const api = {
   // Modules & branding
   modules: (signal?: AbortSignal) =>
     apiRequest<ModulesResponse>("/api/modules", signal ? { signal } : {}),
+  moduleHealth: (apiBase: string, signal?: AbortSignal) =>
+    apiRequest<ModuleHealth>(`${apiBase}/healthz`, signal ? { signal } : {}),
   branding: (signal?: AbortSignal) => apiRequest<Branding>("/api/branding", signal ? { signal } : {}),
   updateBranding: (branding: Branding) =>
     apiRequest<{ ok: boolean; branding: Branding }>("/api/branding", { method: "PUT", body: branding }),
@@ -199,12 +208,25 @@ export const api = {
   // Activity
   activityHealth: (signal?: AbortSignal) =>
     apiRequest<ModuleHealth>("/api/activity/healthz", signal ? { signal } : {}),
-  activityEvents: (params: { limit?: number; all?: boolean; kind?: string }, signal?: AbortSignal) =>
+  activityEvents: (
+    params: {
+      limit?: number;
+      all?: boolean;
+      kind?: string;
+      action?: string;
+      user?: string;
+      sinceHours?: number;
+    },
+    signal?: AbortSignal,
+  ) =>
     apiRequest<ActivityEventsResponse>(
       `/api/activity/events${buildQuery({
         limit: params.limit,
         all: params.all ? "1" : undefined,
         kind: params.kind,
+        action: params.action,
+        user: params.user,
+        since_hours: params.sinceHours,
       })}`,
       signal ? { signal } : {},
     ),
@@ -214,6 +236,36 @@ export const api = {
   // Files
   filesRoots: (signal?: AbortSignal) =>
     apiRequest<FilesRootsResponse>("/api/files/roots", signal ? { signal } : {}),
+  filesBrowse: (path: string, signal?: AbortSignal) =>
+    apiRequest<FilesBrowseResponse>(
+      `/api/files/browse${buildQuery({ path })}`,
+      signal ? { signal } : {},
+    ),
+  filesMkdir: (body: FilePathRequest) =>
+    apiRequest<{ ok: boolean; path: string }>("/api/files/mkdir", { method: "POST", body }),
+  filesRename: (body: FilePathRequest) =>
+    apiRequest<{ ok: boolean; path: string }>("/api/files/rename", { method: "POST", body }),
+  filesDelete: (body: FilesPathsRequest) =>
+    apiRequest<FilesDeleteResponse>("/api/files/delete", { method: "POST", body }),
+  filesCompress: (body: FilesPathsRequest) =>
+    apiRequest<{ ok: boolean; path: string }>("/api/files/compress", { method: "POST", body }),
+  filesExtract: (body: { path: string }) =>
+    apiRequest<FilesExtractResponse>("/api/files/extract", { method: "POST", body }),
+  filesCopy: (body: { paths: string[]; dest_dir: string }) =>
+    apiRequest<{ ok: boolean; copied: string[] }>("/api/files/copy", { method: "POST", body }),
+  filesMove: (body: { paths: string[]; dest_dir: string }) =>
+    apiRequest<{ ok: boolean; moved: string[] }>("/api/files/move", { method: "POST", body }),
+  filesWrite: (path: string, body: Blob, contentType: string) =>
+    apiRequest<FilesWriteResponse>(`/api/files/write${buildQuery({ path })}`, {
+      method: "POST",
+      rawBody: body,
+      contentType,
+    }),
+  filesText: (path: string, signal?: AbortSignal) =>
+    apiRequest<FilesTextResponse>(
+      `/api/files/text${buildQuery({ path })}`,
+      signal ? { signal } : {},
+    ),
   filesLinks: (params: { all?: boolean; includeRevoked?: boolean }, signal?: AbortSignal) =>
     apiRequest<LinksResponse>(
       `/api/files/links${buildQuery({

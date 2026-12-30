@@ -5,7 +5,7 @@ Aplica-se a qualquer agente (Kiro, Cursor, Copilot ou similar).
 
 ---
 
-## 1. Referência de Design
+<!--## 1. Referência de Design
 
 **`DESIGN.md` é a fonte de verdade para qualquer decisão visual.**
 
@@ -21,7 +21,7 @@ Princípios derivados do `DESIGN.md`:
 - **Profundidade** via borda 1px (`--border`) + sombra mínima (`shadow-panel`, `shadow-floating`). Nunca sombras pesadas.
 - **Cores:** sempre CSS custom properties em oklch. Nunca valores hexadecimais ou rgb hardcoded.
 
----
+----->
 
 ## 2. Frontend — Componentes React/TypeScript
 
@@ -182,3 +182,11 @@ export function HedgehogTerminalIllustration({
 | `filepath.Join` para validar caminhos | `internal/safepath` |
 | TCP em módulos de dados | Unix socket em `/run/nas-<id>/` |
 | JWT no servidor | Sessões opacas em `sessions.db` |
+
+## 7. Convenção de nomeação de arquivos
+
+- Componentes e utilitários devem usar **lowercase kebab-case** (ex: `button.tsx`, `card.tsx`, `progress-class.tsx`).
+- Never use `kebab-case` with spaces in filenames — shadcn UI components use single lowercase words or `kebab-case` without spaces.
+- Arquivos de hook seguem o padrão `use-*.tsx` (ex: `useAuth.tsx`, `useBranding.tsx`).
+- Never use camelCase or PascalCase for component filenames; always lowercase.
+- Componentes que começam com prefixo de tipo (como `BadgeTone`, `usageTone`) devem ser exportados como tipos em arquivos dedicados (ex: `lib/status.ts`) e importados pelo nome, não pelo caminho do arquivo.

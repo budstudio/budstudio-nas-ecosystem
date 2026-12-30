@@ -139,14 +139,65 @@ export interface RaidProgress {
   pct: number;
 }
 
+export interface RaidMember {
+  name: string;
+  slot: number;
+  state: string;
+  device: string;
+  size_bytes?: number;
+  model?: string;
+  serial?: string;
+  vendor?: string;
+  type?: string;
+  read_bps: number;
+  write_bps: number;
+  array_state: string;
+}
+
 export interface RaidArray {
   name: string;
   level: string;
   state: string;
+  degraded?: boolean;
+  online?: boolean;
   members: string[];
+  member_details?: RaidMember[];
   expected: number;
   active: number;
+  size_bytes?: number;
+  device?: string;
+  mount?: string;
+  fstype?: string;
+  usage?: Usage;
   progress?: RaidProgress;
+}
+
+export interface StorageDisk {
+  name: string;
+  device: string;
+  model?: string;
+  serial?: string;
+  vendor?: string;
+  size_bytes: number;
+  rotational: boolean;
+  type: string;
+  arrays: string[];
+  array_state?: string;
+  status: string;
+  read_bps: number;
+  write_bps: number;
+}
+
+export interface StorageShare {
+  name: string;
+  path: string;
+  comment?: string;
+  read_only: boolean;
+  browseable: boolean;
+  mount?: string;
+  fstype?: string;
+  online: boolean;
+  usage?: Usage;
 }
 
 export interface StorageMember {
@@ -175,6 +226,8 @@ export interface StorageSummary {
   generated: string;
   volumes: StorageVolume[];
   arrays: RaidArray[];
+  disks?: StorageDisk[];
+  shares?: StorageShare[];
   members: StorageMember[];
   system: Usage;
   alert_pct: number;
@@ -200,8 +253,11 @@ export interface ActivityEvent {
   ts: number;
   user: string;
   kind: string;
+  action?: string;
   path: string;
   source: string;
+  client?: string;
+  detail?: string;
 }
 
 export interface ActivityEventsResponse {
@@ -211,17 +267,87 @@ export interface ActivityEventsResponse {
 export interface ActivitySummary {
   window: string;
   counts: Record<string, number>;
+  total?: number;
+  by_user?: Record<string, number>;
+  by_action?: Record<string, number>;
 }
 
 /* ---------- Files ---------- */
 
 export interface FilesRoot {
   path: string;
+  label?: string;
+  sublabel?: string;
+  raid?: string;
+  proto?: string;
+  dev?: string;
+  network?: boolean;
+  external?: boolean;
+  read_only?: boolean;
   usage?: Usage;
 }
 
 export interface FilesRootsResponse {
   roots: FilesRoot[];
+}
+
+export interface FilesBrowseEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  modified: number;
+  mime?: string;
+  symlink?: boolean;
+  label?: string;
+  sublabel?: string;
+  raid?: string;
+  proto?: string;
+  dev?: string;
+  network?: boolean;
+  external?: boolean;
+  read_only?: boolean;
+  usage?: Usage;
+}
+
+export interface FilesBrowseResponse {
+  path: string;
+  parent: string;
+  root: string;
+  entries: FilesBrowseEntry[];
+}
+
+export interface FilePathRequest {
+  path: string;
+  name?: string;
+}
+
+export interface FilesPathsRequest {
+  path?: string;
+  paths?: string[];
+}
+
+export interface FilesExtractResponse {
+  ok: boolean;
+  path: string;
+}
+
+export interface FilesDeleteResponse {
+  ok: boolean;
+  recycled?: string[];
+}
+
+export interface FilesTextResponse {
+  path: string;
+  content: string;
+  truncated: boolean;
+  size: number;
+}
+
+export interface FilesWriteResponse {
+  ok: boolean;
+  path: string;
+  size: number;
 }
 
 export interface ShareLink {
