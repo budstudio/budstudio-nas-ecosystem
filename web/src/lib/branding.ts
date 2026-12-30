@@ -16,8 +16,10 @@ export const FALLBACK_BRANDING: Branding = {
  */
 export const BRANDABLE_COLOR_KEYS = ["primary", "accent"] as const;
 
-const DEFAULT_FONT_SANS = '"Geist Variable", "Geist", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
-const DEFAULT_FONT_MONO = '"Geist Mono Variable", "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+const DEFAULT_FONT_SANS =
+  '"Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+const DEFAULT_FONT_MONO =
+  '"Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
 /** Converts #rgb / #rrggbb into a space separated "r g b" triplet for CSS vars. */
 export function hexToRgbTriplet(value: string): string | null {
@@ -42,7 +44,9 @@ export function hexToRgbTriplet(value: string): string | null {
 }
 
 /** Returns only valid, safe brand color overrides keyed by branding color name. */
-export function brandColorTriplets(colors: Record<string, string> | undefined): Record<string, string> {
+export function brandColorTriplets(
+  colors: Record<string, string> | undefined,
+): Record<string, string> {
   const out: Record<string, string> = {};
   if (!colors) {
     return out;
@@ -61,17 +65,27 @@ export function brandColorTriplets(colors: Record<string, string> | undefined): 
 }
 
 function isSafeFont(value: string | undefined): value is string {
-  return value !== undefined && value.trim() !== "" && value.length <= 200 && !/[;{}<>]/.test(value);
+  return (
+    value !== undefined &&
+    value.trim() !== "" &&
+    value.length <= 200 &&
+    !/[;{}<>]/.test(value)
+  );
 }
 
-export function resolveTheme(mode: ThemeMode, prefersDark: boolean): "dark" | "light" {
+export function resolveTheme(
+  mode: ThemeMode,
+  prefersDark: boolean,
+): "dark" | "light" {
   if (mode === "system") {
     return prefersDark ? "dark" : "light";
   }
   return mode === "light" ? "light" : "dark";
 }
 
-export function normalizeThemeMode(value: string | null | undefined): ThemeMode | null {
+export function normalizeThemeMode(
+  value: string | null | undefined,
+): ThemeMode | null {
   if (value === "dark" || value === "light" || value === "system") {
     return value;
   }
@@ -79,9 +93,14 @@ export function normalizeThemeMode(value: string | null | undefined): ThemeMode 
 }
 
 /** Picks the logo for the active theme, falling back to the other variant. */
-export function logoSrc(branding: Branding, theme: "dark" | "light"): string | null {
-  const preferred = theme === "dark" ? branding.logos.dark : branding.logos.light;
-  const fallback = theme === "dark" ? branding.logos.light : branding.logos.dark;
+export function logoSrc(
+  branding: Branding,
+  theme: "dark" | "light",
+): string | null {
+  const preferred =
+    theme === "dark" ? branding.logos.dark : branding.logos.light;
+  const fallback =
+    theme === "dark" ? branding.logos.light : branding.logos.dark;
   const ref = preferred ?? fallback;
   if (ref === undefined || ref === "") {
     return null;
@@ -89,7 +108,10 @@ export function logoSrc(branding: Branding, theme: "dark" | "light"): string | n
   return brandingAssetUrl(ref);
 }
 
-export function applyBrandingToDocument(branding: Branding, theme: "dark" | "light"): void {
+export function applyBrandingToDocument(
+  branding: Branding,
+  theme: "dark" | "light",
+): void {
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
   root.dataset.theme = theme;
@@ -102,8 +124,18 @@ export function applyBrandingToDocument(branding: Branding, theme: "dark" | "lig
     root.style.setProperty(`--brand-${key}`, triplet);
   }
 
-  root.style.setProperty("--font-sans", isSafeFont(branding.typography?.sans) ? branding.typography.sans : DEFAULT_FONT_SANS);
-  root.style.setProperty("--font-mono", isSafeFont(branding.typography?.mono) ? branding.typography.mono : DEFAULT_FONT_MONO);
+  root.style.setProperty(
+    "--font-sans",
+    isSafeFont(branding.typography?.sans)
+      ? branding.typography.sans
+      : DEFAULT_FONT_SANS,
+  );
+  root.style.setProperty(
+    "--font-mono",
+    isSafeFont(branding.typography?.mono)
+      ? branding.typography.mono
+      : DEFAULT_FONT_MONO,
+  );
 
   document.title = branding.name.trim() === "" ? "NAS" : branding.name;
 
@@ -114,5 +146,8 @@ export function applyBrandingToDocument(branding: Branding, theme: "dark" | "lig
     document.head.appendChild(link);
   }
   const faviconRef = branding.logos.favicon;
-  link.href = faviconRef !== undefined && faviconRef !== "" ? brandingAssetUrl(faviconRef) : "/favicon.svg";
+  link.href =
+    faviconRef !== undefined && faviconRef !== ""
+      ? brandingAssetUrl(faviconRef)
+      : "/favicon.svg";
 }

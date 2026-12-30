@@ -255,7 +255,8 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		if !strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/api/branding/assets/") {
 			h.Set("Content-Security-Policy",
-				"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
+				"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "+
+					"style-src 'self' 'unsafe-inline'; "+
 					"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "+
 					"media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
 		}
@@ -272,6 +273,7 @@ func (s *Server) Run(ctx context.Context) error {
 			s.log.Error("events: bus stopped", "err", err)
 		}
 	}()
+	go s.recordEventsLoop(busCtx)
 	go s.cleanupLoop(busCtx)
 
 	srv := &http.Server{

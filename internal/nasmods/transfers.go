@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/budstudio/nas-ecosystem/internal/events"
 	"log/slog"
 	"net/http"
 	"os"
@@ -48,6 +49,7 @@ type jobRecord struct {
 type transfersModule struct {
 	db      *sql.DB
 	log     *slog.Logger
+	bus     *events.Client
 	cfg     transfersConfig
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
@@ -93,7 +95,7 @@ CREATE INDEX IF NOT EXISTS jobs_owner ON jobs(owner);`); err != nil {
 	}
 	// Mark jobs interrupted by a restart.
 	_, _ = db.Exec(`UPDATE jobs SET status='interrupted', finished_at=? WHERE status IN ('running','queued')`, time.Now().Unix())
-	return &transfersModule{db: db, log: o.Logger, cfg: cfg, running: map[string]context.CancelFunc{}}, nil
+	return &transfersModule{db: db, log: o.Logger, bus: o.Bus, cfg: cfg, running: map[string]context.CancelFunc{}}, nil
 }
 
 func (t *transfersModule) ID() string { return "transfers" }
@@ -233,6 +235,7 @@ func (t *transfersModule) handleCreate(w http.ResponseWriter, r *http.Request) {
 	t.running[jobID] = cancel
 	t.mu.Unlock()
 	go t.run(ctx, jobID, source, dest, bw)
+	modulekit.PublishActivity(t.bus, id.User, "transfers", "transfer.create", dest, "web", modulekit.ClientIP(r), source)
 	modulekit.JSON(w, http.StatusAccepted, map[string]any{"ok": true, "id": jobID, "dest": dest})
 }
 
@@ -267,6 +270,7 @@ func (t *transfersModule) handleCancel(w http.ResponseWriter, r *http.Request) {
 		modulekit.Fail(w, http.StatusInternalServerError, "could not cancel job")
 		return
 	}
+	modulekit.PublishActivity(t.bus, id.User, "transfers", "transfer.cancel", jobID, "web", modulekit.ClientIP(r), owner)
 	modulekit.JSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

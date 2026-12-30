@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/budstudio/nas-ecosystem/internal/events"
 	"github.com/budstudio/nas-ecosystem/internal/modulekit"
 	"github.com/budstudio/nas-ecosystem/internal/safepath"
 )
@@ -29,6 +30,7 @@ type integrationsConfig struct {
 type integrationsModule struct {
 	db      *sql.DB
 	log     *slog.Logger
+	bus     *events.Client
 	cfg     integrationsConfig
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
@@ -79,7 +81,7 @@ CREATE TABLE IF NOT EXISTS jobs(
 		cfg.RcloneBin = "rclone"
 	}
 	_, _ = db.Exec(`UPDATE jobs SET status='interrupted', finished_at=? WHERE status='running'`, time.Now().Unix())
-	return &integrationsModule{db: db, log: o.Logger, cfg: cfg, running: map[string]context.CancelFunc{}}, nil
+	return &integrationsModule{db: db, log: o.Logger, bus: o.Bus, cfg: cfg, running: map[string]context.CancelFunc{}}, nil
 }
 
 func (i *integrationsModule) ID() string { return "integrations" }
@@ -237,6 +239,7 @@ func (i *integrationsModule) handleSync(w http.ResponseWriter, r *http.Request) 
 	i.running[jobID] = cancel
 	i.mu.Unlock()
 	go i.run(ctx, jobID, remote, source, dest, req.BWLimitKbps)
+	modulekit.PublishActivity(i.bus, id.User, "integrations", "sync.create", dest, "web", modulekit.ClientIP(r), remote+":"+source)
 	modulekit.JSON(w, http.StatusAccepted, map[string]any{"ok": true, "id": jobID})
 }
 
@@ -264,6 +267,7 @@ func (i *integrationsModule) handleCancel(w http.ResponseWriter, r *http.Request
 		cancel()
 	}
 	_, _ = i.db.Exec(`UPDATE jobs SET status='canceled', finished_at=? WHERE id=?`, time.Now().Unix(), jobID)
+	modulekit.PublishActivity(i.bus, id.User, "integrations", "sync.cancel", jobID, "web", modulekit.ClientIP(r), owner)
 	modulekit.JSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

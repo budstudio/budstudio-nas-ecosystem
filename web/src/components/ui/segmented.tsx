@@ -13,12 +13,21 @@ interface SegmentedProps<T extends string> {
   className?: string;
 }
 
-export function Segmented<T extends string>({ options, value, onChange, ariaLabel, className }: SegmentedProps<T>) {
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  ariaLabel,
+  className,
+}: SegmentedProps<T>) {
   return (
     <div
       role="group"
       aria-label={ariaLabel}
-      className={cn("inline-flex rounded-full border border-border bg-surface p-1", className)}
+      className={cn(
+        "inline-flex items-center gap-0.5 rounded-2xl bg-muted p-1 text-muted-foreground",
+        className,
+      )}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -31,8 +40,10 @@ export function Segmented<T extends string>({ options, value, onChange, ariaLabe
               onChange(opt.value);
             }}
             className={cn(
-              "rounded-full px-3 py-1 text-xs font-medium transition-colors",
-              active ? "bg-primary text-on-primary" : "text-body hover:text-foreground",
+              "rounded-xl px-2.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/30",
+              active
+                ? "bg-background text-foreground shadow-xs"
+                : "hover:text-foreground",
             )}
           >
             {opt.label}

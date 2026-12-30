@@ -1,5 +1,6 @@
 {
   "mounts": [],
   "include_root": true,
-  "alert_pct": 90
+  "alert_pct": 90,
+  "smb_conf": "/etc/samba/smb.conf"
 }

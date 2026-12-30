@@ -79,6 +79,8 @@ func (s *Server) moduleHandler(m modules.Manifest) http.Handler {
 		r.Header.Set("X-NAS-Groups", strings.Join(sess.Groups, ","))
 		r.Header.Set("X-NAS-Permissions", strings.Join(perms, ","))
 		r.Header.Set("X-NAS-Session", sess.ID)
+		r.Header.Set("X-Forwarded-For", clientIP(r))
+		r.Header.Set("X-Real-IP", clientIP(r))
 		proxy.ServeHTTP(w, r)
 	})
 }

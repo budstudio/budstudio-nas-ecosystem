@@ -1,22 +1,52 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftRight, ArrowRight, RefreshCw, XCircle } from "lucide-react";
-import { Alert } from "@/components/ui/alert";
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  RefreshCw,
+  XCircle,
+  Loader2Icon,
+} from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Field, Input } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableWrap, Td, Th, Tr } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useAuth } from "@/hooks/useAuth";
 import { api, errorMessage } from "@/lib/api";
-import { formatBps, formatBytes, formatDateTime, formatPercent } from "@/lib/format";
-import { isActiveStatus, transferStatusLabel, transferStatusTone } from "@/lib/transfers";
+import {
+  formatBps,
+  formatBytes,
+  formatDateTime,
+  formatPercent,
+} from "@/lib/format";
+import {
+  isActiveStatus,
+  transferStatusLabel,
+  transferStatusTone,
+} from "@/lib/transfers";
 import type { CreateTransferRequest, TransferJob } from "@/types/api";
+import { badgeVariant, progressClass } from "@/lib/status";
+import { firstIssue, transferSchema } from "@/lib/validation";
 
 function timestamp(unix: number): string {
   return unix > 0 ? formatDateTime(unix) : "—";
@@ -25,10 +55,16 @@ function timestamp(unix: number): string {
 function JobSummary({ job }: { job: TransferJob }) {
   return (
     <div className="min-w-0">
-      <p className="truncate font-mono text-xs text-foreground" title={job.source}>
+      <p
+        className="truncate font-mono text-xs text-foreground"
+        title={job.source}
+      >
         {job.source}
       </p>
-      <p className="flex items-center gap-1.5 truncate font-mono text-xs text-muted" title={job.dest}>
+      <p
+        className="flex items-center gap-1.5 truncate font-mono text-xs text-muted-foreground"
+        title={job.dest}
+      >
         <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
         {job.dest}
       </p>
@@ -73,7 +109,9 @@ export default function TransfersPage() {
     mutationFn: (body: CreateTransferRequest) => api.transferCreate(body),
     onSuccess: (res) => {
       setNotice(
-        res.dest !== undefined ? `Transferência enfileirada (${res.id}) para ${res.dest}.` : `Transferência enfileirada (${res.id}).`,
+        res.dest !== undefined
+          ? `Transferência enfileirada (${res.id}) para ${res.dest}.`
+          : `Transferência enfileirada (${res.id}).`,
       );
       setName("");
       setSource("");
@@ -101,21 +139,22 @@ export default function TransfersPage() {
     event.preventDefault();
     setFormError(null);
     setNotice(null);
-    const src = source.trim();
-    const dest = destDir.trim();
-    if (src === "" || dest === "") {
-      setFormError("Informe origem e diretório de destino.");
+    const check = transferSchema.safeParse({
+      source,
+      dest_dir: destDir,
+      name,
+      bwlimit: bwLimit,
+    });
+    if (!check.success) {
+      setFormError(firstIssue(check));
       return;
     }
-    let bw = 0;
-    if (bwLimit.trim() !== "") {
-      bw = Number(bwLimit);
-      if (!Number.isInteger(bw) || bw < 0 || bw > 1_000_000) {
-        setFormError("Limite de banda deve ser um inteiro entre 0 e 1.000.000 KiB/s (0 = ilimitado).");
-        return;
-      }
-    }
-    createMutation.mutate({ source: src, dest_dir: dest, name: name.trim(), bwlimit_kbps: bw });
+    createMutation.mutate({
+      source: check.data.source,
+      dest_dir: check.data.dest_dir,
+      name: check.data.name,
+      bwlimit_kbps: check.data.bwlimit,
+    });
   };
 
   const refreshAll = () => {
@@ -140,9 +179,16 @@ export default function TransfersPage() {
       />
 
       {health !== undefined && health.rsync_available === false ? (
-        <Alert tone="warning" title="rsync indisponível">
-          O binário <code className="rounded bg-surface-2 px-1 py-0.5 font-mono text-xs">{health.rsync ?? "rsync"}</code> não
-          foi encontrado no servidor. Novos jobs falharão até que o rsync seja instalado.
+        <Alert variant="default">
+          <AlertTitle>rsync indisponível</AlertTitle>
+          <AlertDescription>
+            O binário{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
+              {health.rsync ?? "rsync"}
+            </code>{" "}
+            não foi encontrado no servidor. Novos jobs falharão até que o rsync
+            seja instalado.
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -150,18 +196,36 @@ export default function TransfersPage() {
         <Card className="self-start">
           <CardHeader>
             <CardTitle>Nova transferência</CardTitle>
-            <CardDescription>ORIGEM → DESTINO usando rsync com ionice/nice</CardDescription>
+            <CardDescription>
+              ORIGEM → DESTINO usando rsync com ionice/nice
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {canWrite ? (
-              <form onSubmit={handleCreate} className="flex flex-col gap-4" noValidate>
-                {formError !== null ? <Alert tone="danger">{formError}</Alert> : null}
-                {notice !== null ? <Alert tone="success">{notice}</Alert> : null}
+              <form
+                onSubmit={handleCreate}
+                className="flex flex-col gap-4"
+                noValidate
+              >
+                {formError !== null ? (
+                  <Alert variant="destructive">
+                    <AlertDescription>{formError}</AlertDescription>
+                  </Alert>
+                ) : null}
+                {notice !== null ? (
+                  <Alert variant="default">
+                    <AlertDescription>{notice}</AlertDescription>
+                  </Alert>
+                ) : null}
 
                 <Field
                   label="Origem"
                   htmlFor="transfer-source"
-                  hint={sourceRoots.length > 0 ? `Permitido: ${sourceRoots.join(", ")}` : "Caminho absoluto dentro das raízes de origem."}
+                  hint={
+                    sourceRoots.length > 0
+                      ? `Permitido: ${sourceRoots.join(", ")}`
+                      : "Caminho absoluto dentro das raízes de origem."
+                  }
                 >
                   <Input
                     id="transfer-source"
@@ -179,7 +243,11 @@ export default function TransfersPage() {
                 <Field
                   label="Diretório de destino"
                   htmlFor="transfer-dest"
-                  hint={destRoots.length > 0 ? `Permitido: ${destRoots.join(", ")} · precisa existir` : "Diretório existente dentro das raízes de destino."}
+                  hint={
+                    destRoots.length > 0
+                      ? `Permitido: ${destRoots.join(", ")} · precisa existir`
+                      : "Diretório existente dentro das raízes de destino."
+                  }
                 >
                   <Input
                     id="transfer-dest"
@@ -194,7 +262,11 @@ export default function TransfersPage() {
                   />
                 </Field>
 
-                <Field label="Nome na origem (opcional)" htmlFor="transfer-name" hint="Vazio usa o nome base da origem.">
+                <Field
+                  label="Nome na origem (opcional)"
+                  htmlFor="transfer-name"
+                  hint="Vazio usa o nome base da origem."
+                >
                   <Input
                     id="transfer-name"
                     value={name}
@@ -227,7 +299,14 @@ export default function TransfersPage() {
                   />
                 </Field>
 
-                <Button type="submit" loading={createMutation.isPending} className="w-full">
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={createMutation.isPending}
+                >
+                  {createMutation.isPending ? (
+                    <Loader2Icon className="animate-spin" aria-hidden="true" />
+                  ) : null}
                   <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
                   Iniciar transferência
                 </Button>
@@ -243,16 +322,18 @@ export default function TransfersPage() {
 
         <div className="flex min-w-0 flex-col gap-6">
           <Card>
-            <CardHeader className="flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <CardTitle>Em andamento</CardTitle>
-                <CardDescription>Jobs na fila ou executando (atualiza a cada 3s)</CardDescription>
+                <CardDescription>
+                  Jobs na fila ou executando (atualiza a cada 3s)
+                </CardDescription>
               </div>
               {isAdmin ? (
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-body">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 accent-[rgb(var(--accent))]"
+                    className="h-4 w-4 accent-primary"
                     checked={allUsers}
                     onChange={(event) => {
                       setAllUsers(event.target.checked);
@@ -276,16 +357,34 @@ export default function TransfersPage() {
                   <Skeleton className="h-20 w-full" />
                 </>
               ) : jobs.length === 0 ? (
-                <EmptyState title="Nenhuma transferência ativa" description="Jobs novos aparecem aqui até terminar." />
+                <EmptyState
+                  title="Nenhuma transferência ativa"
+                  description="Jobs novos aparecem aqui até terminar."
+                />
               ) : (
                 jobs.map((job) => (
-                  <div key={job.id} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 shadow-panel">
+                  <div
+                    key={job.id}
+                    className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs"
+                  >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="flex min-w-0 flex-1 flex-col gap-1">
                         <div className="flex items-center gap-2">
-                          <Badge tone={transferStatusTone(job.status)}>{transferStatusLabel(job.status)}</Badge>
-                          <span className="font-mono text-[11px] text-muted">{job.id}</span>
-                          {isAdmin ? <span className="text-xs text-muted">· {job.owner}</span> : null}
+                          <Badge
+                            variant={badgeVariant(
+                              transferStatusTone(job.status),
+                            )}
+                          >
+                            {transferStatusLabel(job.status)}
+                          </Badge>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {job.id}
+                          </span>
+                          {isAdmin ? (
+                            <span className="text-xs text-muted-foreground">
+                              · {job.owner}
+                            </span>
+                          ) : null}
                         </div>
                         <JobSummary job={job} />
                       </div>
@@ -295,7 +394,10 @@ export default function TransfersPage() {
                           variant="outline"
                           className="shrink-0"
                           confirmLabel="Cancelar job?"
-                          loading={cancelMutation.isPending && cancelMutation.variables === job.id}
+                          loading={
+                            cancelMutation.isPending &&
+                            cancelMutation.variables === job.id
+                          }
                           onConfirm={() => {
                             cancelMutation.mutate(job.id);
                           }}
@@ -306,13 +408,23 @@ export default function TransfersPage() {
                       ) : null}
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <Progress value={job.percent} tone={job.status === "running" ? "accent" : "primary"} label={`Progresso de ${job.id}`} />
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                      <Progress
+                        value={job.percent}
+                        aria-label={`Progresso de ${job.id}`}
+                        className={progressClass(
+                          job.status === "running" ? "accent" : "primary",
+                        )}
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                         <span className="tabular-nums">
-                          {formatPercent(job.percent)} · {formatBytes(job.bytes_done)}
+                          {formatPercent(job.percent)} ·{" "}
+                          {formatBytes(job.bytes_done)}
                         </span>
                         <span className="tabular-nums">
-                          Limite: {job.bwlimit_kbps > 0 ? formatBps(job.bwlimit_kbps * 1024) : "ilimitado"}
+                          Limite:{" "}
+                          {job.bwlimit_kbps > 0
+                            ? formatBps(job.bwlimit_kbps * 1024)
+                            : "ilimitado"}
                         </span>
                       </div>
                     </div>
@@ -325,7 +437,9 @@ export default function TransfersPage() {
           <Card>
             <CardHeader>
               <CardTitle>Histórico</CardTitle>
-              <CardDescription>Jobs finalizados, falhos, cancelados ou interrompidos</CardDescription>
+              <CardDescription>
+                Jobs finalizados, falhos, cancelados ou interrompidos
+              </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {historyQuery.error !== null ? (
@@ -344,40 +458,60 @@ export default function TransfersPage() {
                   <Skeleton className="h-8 w-full" />
                 </div>
               ) : history.length === 0 ? (
-                <EmptyState title="Nenhum job no histórico" description="Jobs concluídos, falhos ou cancelados aparecem aqui." />
+                <EmptyState
+                  title="Nenhum job no histórico"
+                  description="Jobs concluídos, falhos ou cancelados aparecem aqui."
+                />
               ) : (
-                <TableWrap>
-                  <Table>
-                    <thead>
-                      <tr>
-                        <Th>Status</Th>
-                        <Th>Origem → Destino</Th>
-                        <Th className="text-right">Tamanho</Th>
-                        <Th>Criado</Th>
-                        <Th>Finalizado</Th>
-                        <Th>Detalhe</Th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {history.map((job) => (
-                        <Tr key={job.id}>
-                          <Td>
-                            <Badge tone={transferStatusTone(job.status)}>{transferStatusLabel(job.status)}</Badge>
-                          </Td>
-                          <Td className="max-w-[22rem]">
-                            <JobSummary job={job} />
-                          </Td>
-                          <Td className="text-right tabular-nums">{formatBytes(job.bytes_done)}</Td>
-                          <Td className="text-xs tabular-nums">{timestamp(job.created_at)}</Td>
-                          <Td className="text-xs tabular-nums">{timestamp(job.finished_at)}</Td>
-                          <Td className="max-w-[14rem] truncate text-xs text-danger" title={job.error ?? ""}>
-                            {job.error !== undefined && job.error !== "" ? job.error : <span className="text-muted">—</span>}
-                          </Td>
-                        </Tr>
-                      ))}
-                    </tbody>
-                  </Table>
-                </TableWrap>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Origem → Destino</TableHead>
+                      <TableHead className="text-right">Tamanho</TableHead>
+                      <TableHead>Criado</TableHead>
+                      <TableHead>Finalizado</TableHead>
+                      <TableHead>Detalhe</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {history.map((job) => (
+                      <TableRow key={job.id}>
+                        <TableCell>
+                          <Badge
+                            variant={badgeVariant(
+                              transferStatusTone(job.status),
+                            )}
+                          >
+                            {transferStatusLabel(job.status)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="max-w-[22rem]">
+                          <JobSummary job={job} />
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatBytes(job.bytes_done)}
+                        </TableCell>
+                        <TableCell className="text-xs tabular-nums">
+                          {timestamp(job.created_at)}
+                        </TableCell>
+                        <TableCell className="text-xs tabular-nums">
+                          {timestamp(job.finished_at)}
+                        </TableCell>
+                        <TableCell
+                          className="max-w-[14rem] truncate text-xs text-destructive"
+                          title={job.error ?? ""}
+                        >
+                          {job.error !== undefined && job.error !== "" ? (
+                            job.error
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </CardContent>
           </Card>

@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { Button, type ButtonProps } from "@/components/ui/button";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { Loader2Icon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+type ButtonProps = ComponentProps<typeof Button>;
 
 interface ConfirmButtonProps extends Omit<ButtonProps, "onClick" | "variant"> {
   onConfirm: () => void;
   confirmLabel?: string;
   variant?: ButtonProps["variant"];
+  loading?: boolean;
 }
 
 /**
@@ -15,7 +19,9 @@ export function ConfirmButton({
   onConfirm,
   confirmLabel = "Confirmar?",
   children,
-  variant = "danger",
+  variant = "outline",
+  loading = false,
+  disabled,
   ...props
 }: ConfirmButtonProps) {
   const [armed, setArmed] = useState(false);
@@ -32,7 +38,8 @@ export function ConfirmButton({
   return (
     <Button
       {...props}
-      variant={armed ? "danger" : variant}
+      disabled={disabled === true || loading}
+      variant={armed ? "destructive" : variant}
       onClick={() => {
         if (armed) {
           setArmed(false);
@@ -48,6 +55,9 @@ export function ConfirmButton({
         }, 4000);
       }}
     >
+      {loading ? (
+        <Loader2Icon className="animate-spin" aria-hidden="true" />
+      ) : null}
       {armed ? confirmLabel : children}
     </Button>
   );

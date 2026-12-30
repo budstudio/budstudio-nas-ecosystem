@@ -100,6 +100,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(s.cfg.CookieName); err == nil && c.Value != "" {
+		if sess, gerr := s.sessions.Get(c.Value); gerr == nil {
+			s.publishAuth("auth.logout", sess.Username, clientIP(r))
+		}
 		if err := s.sessions.Revoke(c.Value); err != nil && !errors.Is(err, session.ErrNotFound) {
 			s.log.Warn("sessions: revoke failed", "err", err)
 		}

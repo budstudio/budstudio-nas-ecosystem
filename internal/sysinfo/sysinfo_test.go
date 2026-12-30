@@ -44,8 +44,8 @@ func TestMDStatParse(t *testing.T) {
 md0 : active raid1 sdb1[1] sda1[0]
       1953382464 blocks super 1.2 [2/2] [UU]
 
-md1 : active raid5 sdd1[2] sdc1[1] sde1[0]
-      3906764800 blocks super 1.2 level 5, 512k chunk, algorithm 2 [3/3] [UUU]
+md1 : active raid5 sdd1[2] sdc1[1](F) sde1[0](S)
+      3906764800 blocks super 1.2 level 5, 512k chunk, algorithm 2 [3/2] [U_U]
       [=>...................]  resync = 8.0% (156268544/1953382464) finish=300.0min speed=70000K/sec
 
 unused devices: <none>
@@ -59,6 +59,21 @@ unused devices: <none>
 	}
 	if arrs[1].Progress == nil || arrs[1].Progress.Pct != 8.0 || arrs[1].Progress.Kind != "resync" {
 		t.Fatalf("bad progress: %+v", arrs[1])
+	}
+	if arrs[0].Expected != 2 || arrs[0].Active != 2 || arrs[0].SizeBytes != 1953382464*1024 {
+		t.Fatalf("bad md0 capacity: %+v", arrs[0])
+	}
+	if arrs[1].Expected != 3 || arrs[1].Active != 2 || arrs[1].SizeBytes != 3906764800*1024 {
+		t.Fatalf("bad md1 capacity: %+v", arrs[1])
+	}
+	if len(arrs[1].MemberDetails) != 3 {
+		t.Fatalf("bad member details: %+v", arrs[1].MemberDetails)
+	}
+	if arrs[1].MemberDetails[1].State != "faulty" || arrs[1].MemberDetails[1].Slot != 1 {
+		t.Fatalf("bad faulty member: %+v", arrs[1].MemberDetails[1])
+	}
+	if arrs[1].MemberDetails[2].State != "spare" || arrs[1].MemberDetails[0].State != "active" {
+		t.Fatalf("bad active/spare state: %+v", arrs[1].MemberDetails)
 	}
 }
 

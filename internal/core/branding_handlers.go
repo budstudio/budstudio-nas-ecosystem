@@ -35,6 +35,11 @@ func (s *Server) handleBrandingPut(w http.ResponseWriter, r *http.Request, sess 
 	s.branding = b
 	s.brandMu.Unlock()
 	s.log.Info("branding: updated", "user", sess.Username)
+	s.recordActivityAsync(activityPayload{
+		User: sess.Username, Kind: "config", Action: "branding.update",
+		Path: path, Source: "web", Client: clientIP(r),
+		Detail: "branding atualizado",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "branding": b})
 }
 
@@ -88,6 +93,11 @@ func (s *Server) handleBrandingAssetPut(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	s.log.Info("branding: asset uploaded", "user", sess.Username, "path", clean, "bytes", len(data))
+	s.recordActivityAsync(activityPayload{
+		User: sess.Username, Kind: "config", Action: "branding.asset_upload",
+		Path: full, Source: "web", Client: clientIP(r),
+		Detail: clean,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": clean})
 }
 

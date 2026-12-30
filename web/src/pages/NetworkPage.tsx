@@ -1,19 +1,43 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ArrowDown, ArrowUp, Cpu, Gauge, MemoryStick, Network, Timer, Users } from "lucide-react";
+import {
+  Activity,
+  ArrowDown,
+  ArrowUp,
+  Cpu,
+  Gauge,
+  MemoryStick,
+  Network,
+  Timer,
+  Users,
+} from "lucide-react";
 import type { EChartsOption } from "echarts";
 import { Chart } from "@/components/Chart";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
-import { Progress, usageTone } from "@/components/ui/progress";
+import { Progress } from "@/components/ui/progress";
 import { Segmented, type SegmentedOption } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
-import { Table, TableWrap, Td, Th, Tr } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { useChartPalette } from "@/hooks/useBranding";
 import { api, errorMessage } from "@/lib/api";
+import { progressClass, usageTone } from "@/lib/status";
 import {
   formatAxisTime,
   formatBps,
@@ -60,14 +84,22 @@ export default function NetworkPage() {
   });
 
   const summary = summaryQuery.data;
-  const points = useMemo(() => historyQuery.data?.points ?? [], [historyQuery.data]);
+  const points = useMemo(
+    () => historyQuery.data?.points ?? [],
+    [historyQuery.data],
+  );
 
   const trafficOption = useMemo<EChartsOption>(() => {
     return {
       backgroundColor: "transparent",
       color: [palette.rx, palette.tx],
       grid: { left: 12, right: 16, top: 36, bottom: 8, containLabel: true },
-      legend: { top: 0, right: 0, icon: "roundRect", textStyle: { color: palette.muted } },
+      legend: {
+        top: 0,
+        right: 0,
+        icon: "roundRect",
+        textStyle: { color: palette.muted },
+      },
       tooltip: {
         trigger: "axis",
         backgroundColor: palette.tooltipBg,
@@ -78,12 +110,19 @@ export default function NetworkPage() {
       xAxis: {
         type: "time",
         axisLine: { lineStyle: { color: palette.grid } },
-        axisLabel: { color: palette.muted, formatter: (value: number) => formatAxisTime(Math.round(value / 1000)) },
+        axisLabel: {
+          color: palette.muted,
+          formatter: (value: number) =>
+            formatAxisTime(Math.round(value / 1000)),
+        },
         splitLine: { show: false },
       },
       yAxis: {
         type: "value",
-        axisLabel: { color: palette.muted, formatter: (value: number) => formatBytes(value) },
+        axisLabel: {
+          color: palette.muted,
+          formatter: (value: number) => formatBytes(value),
+        },
         splitLine: { lineStyle: { color: palette.grid } },
       },
       series: [
@@ -125,14 +164,21 @@ export default function NetworkPage() {
       xAxis: {
         type: "time",
         axisLine: { lineStyle: { color: palette.grid } },
-        axisLabel: { color: palette.muted, formatter: (value: number) => formatAxisTime(Math.round(value / 1000)) },
+        axisLabel: {
+          color: palette.muted,
+          formatter: (value: number) =>
+            formatAxisTime(Math.round(value / 1000)),
+        },
         splitLine: { show: false },
       },
       yAxis: {
         type: "value",
         min: 0,
         max: 100,
-        axisLabel: { color: palette.muted, formatter: (value: number) => `${value}%` },
+        axisLabel: {
+          color: palette.muted,
+          formatter: (value: number) => `${value}%`,
+        },
         splitLine: { lineStyle: { color: palette.grid } },
       },
       series: [
@@ -144,14 +190,27 @@ export default function NetworkPage() {
           lineStyle: { width: 2, color: palette.primary },
           itemStyle: { color: palette.primary },
           areaStyle: { opacity: 0.15 },
-          data: points.map((p) => [p.ts * 1000, Number(p.util_pct.toFixed(2))] as [number, number]),
+          data: points.map(
+            (p) =>
+              [p.ts * 1000, Number(p.util_pct.toFixed(2))] as [number, number],
+          ),
         },
       ],
     };
   }, [points, palette]);
 
   const mem = summary?.memory;
-  const memUsedPct = mem !== undefined && mem.total > 0 ? ((mem.total - mem.available) / mem.total) * 100 : 0;
+  const memUsed = mem !== undefined ? mem.total - mem.available : 0;
+  const memUsedPct =
+    mem !== undefined && mem.total > 0
+      ? (memUsed / mem.total) * 100
+      : 0;
+  const swapUsed =
+    mem !== undefined ? Math.max(0, mem.swap_total - mem.swap_free) : 0;
+  const swapUsedPct =
+    mem !== undefined && mem.swap_total > 0
+      ? (swapUsed / mem.swap_total) * 100
+      : 0;
   const interfaces = summary?.interfaces ?? [];
 
   return (
@@ -160,7 +219,14 @@ export default function NetworkPage() {
         title="Rede"
         description="Tráfego em tempo real, utilização do link e sessões SMB"
         icon={<Network className="h-5 w-5" aria-hidden="true" />}
-        actions={<Segmented options={RANGE_OPTIONS} value={range} onChange={setRange} ariaLabel="Período do histórico" />}
+        actions={
+          <Segmented
+            options={RANGE_OPTIONS}
+            value={range}
+            onChange={setRange}
+            ariaLabel="Período do histórico"
+          />
+        }
       />
 
       {summaryQuery.error !== null ? (
@@ -172,7 +238,10 @@ export default function NetworkPage() {
         />
       ) : null}
 
-      <section aria-label="Indicadores de rede" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section
+        aria-label="Indicadores de rede"
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
         <StatCard
           label="Recebido agora"
           value={formatBps(summary?.rx_bps ?? 0)}
@@ -224,30 +293,48 @@ export default function NetworkPage() {
         <Card>
           <CardHeader>
             <CardTitle>Tráfego</CardTitle>
-            <CardDescription>Recebido e enviado · período {range}</CardDescription>
+            <CardDescription>
+              Recebido e enviado · período {range}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {historyQuery.isPending ? (
               <Skeleton className="h-[280px] w-full" />
             ) : points.length === 0 ? (
-              <EmptyState title="Sem amostras no período" description="As amostras são coletadas a cada minuto." />
+              <EmptyState
+                title="Sem amostras no período"
+                description="As amostras são coletadas a cada minuto."
+              />
             ) : (
-              <Chart option={trafficOption} height={280} ariaLabel="Gráfico de tráfego por interface agregada" />
+              <Chart
+                option={trafficOption}
+                height={280}
+                ariaLabel="Gráfico de tráfego por interface agregada"
+              />
             )}
           </CardContent>
         </Card>
         <Card>
           <CardHeader>
             <CardTitle>Utilização do link</CardTitle>
-            <CardDescription>Percentual da capacidade configurada · período {range}</CardDescription>
+            <CardDescription>
+              Percentual da capacidade configurada · período {range}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {historyQuery.isPending ? (
               <Skeleton className="h-[280px] w-full" />
             ) : points.length === 0 ? (
-              <EmptyState title="Sem amostras no período" description="Configure NAS_NET_CAPACITY_BPS para acompanhar a utilização." />
+              <EmptyState
+                title="Sem amostras no período"
+                description="Configure NAS_NET_CAPACITY_BPS para acompanhar a utilização."
+              />
             ) : (
-              <Chart option={utilOption} height={280} ariaLabel="Gráfico de utilização do link de rede" />
+              <Chart
+                option={utilOption}
+                height={280}
+                ariaLabel="Gráfico de utilização do link de rede"
+              />
             )}
           </CardContent>
         </Card>
@@ -256,7 +343,9 @@ export default function NetworkPage() {
       <Card>
         <CardHeader>
           <CardTitle>Interfaces</CardTitle>
-          <CardDescription>Taxas por interface (excluindo interfaces virtuais não somadas)</CardDescription>
+          <CardDescription>
+            Taxas por interface (excluindo interfaces virtuais não somadas)
+          </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           {summaryQuery.isPending ? (
@@ -266,32 +355,43 @@ export default function NetworkPage() {
               <Skeleton className="h-8 w-full" />
             </div>
           ) : interfaces.length === 0 ? (
-            <EmptyState title="Nenhuma interface encontrada" description="Não foi possível ler /proc/net/dev." />
+            <EmptyState
+              title="Nenhuma interface encontrada"
+              description="Não foi possível ler /proc/net/dev."
+            />
           ) : (
-            <TableWrap>
-              <Table>
-                <thead>
-                  <tr>
-                    <Th>Interface</Th>
-                    <Th className="text-right">Recebido</Th>
-                    <Th className="text-right">Enviado</Th>
-                    <Th className="text-right">Pacotes RX/s</Th>
-                    <Th className="text-right">Pacotes TX/s</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {interfaces.map((iface) => (
-                    <Tr key={iface.name}>
-                      <Td className="font-mono text-xs">{iface.name}</Td>
-                      <Td className="text-right tabular-nums">{formatBps(iface.rx_bps)}</Td>
-                      <Td className="text-right tabular-nums">{formatBps(iface.tx_bps)}</Td>
-                      <Td className="text-right tabular-nums">{formatCount(Math.round(iface.rx_pps))}</Td>
-                      <Td className="text-right tabular-nums">{formatCount(Math.round(iface.tx_pps))}</Td>
-                    </Tr>
-                  ))}
-                </tbody>
-              </Table>
-            </TableWrap>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Interface</TableHead>
+                  <TableHead className="text-right">Recebido</TableHead>
+                  <TableHead className="text-right">Enviado</TableHead>
+                  <TableHead className="text-right">Pacotes RX/s</TableHead>
+                  <TableHead className="text-right">Pacotes TX/s</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {interfaces.map((iface) => (
+                  <TableRow key={iface.name}>
+                    <TableCell className="font-mono text-xs">
+                      {iface.name}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatBps(iface.rx_bps)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatBps(iface.tx_bps)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCount(Math.round(iface.rx_pps))}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCount(Math.round(iface.tx_pps))}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
         </CardContent>
       </Card>
@@ -300,40 +400,110 @@ export default function NetworkPage() {
         <CardHeader>
           <CardTitle>Sistema</CardTitle>
           <CardDescription>
-            {summary?.host ?? "—"} · uptime {formatDuration(summary?.uptime_seconds ?? 0)}
+            {summary?.host ?? "—"} · uptime{" "}
+            {formatDuration(summary?.uptime_seconds ?? 0)}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-5 sm:grid-cols-2">
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between text-sm">
-              <span className="flex items-center gap-2 text-muted">
-                <Cpu className="h-4 w-4" aria-hidden="true" /> CPU
-              </span>
-              <span className="font-medium tabular-nums">{formatPercent(summary?.cpu_pct ?? 0)}</span>
-            </div>
-            <Progress value={summary?.cpu_pct ?? 0} tone={usageTone(summary?.cpu_pct ?? 0)} label="Uso de CPU" />
-          </div>
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between text-sm">
-              <span className="flex items-center gap-2 text-muted">
-                <MemoryStick className="h-4 w-4" aria-hidden="true" /> Memória
-              </span>
-              <span className="font-medium tabular-nums">
-                {formatBytes(mem !== undefined ? mem.total - mem.available : 0)} / {formatBytes(mem?.total ?? 0)}
-              </span>
-            </div>
-            <Progress value={memUsedPct} tone={usageTone(memUsedPct)} label="Uso de memória" />
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted sm:col-span-2">
-            <Timer className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Uptime: {formatDuration(summary?.uptime_seconds ?? 0)}</span>
-            {summary?.accounting_note !== undefined ? (
-              <Badge tone="neutral" className="ml-auto">
-                <Activity className="h-3 w-3" aria-hidden="true" />
-                {summary.accounting_note}
-              </Badge>
-            ) : null}
-          </div>
+          {summaryQuery.isPending || summary === undefined ? (
+            <>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-4 w-20" />
+                  <Skeleton className="h-4 w-12" />
+                </div>
+                <Skeleton className="h-2 w-full" />
+              </div>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-4 w-28" />
+                  <Skeleton className="h-4 w-24" />
+                </div>
+                <Skeleton className="h-2 w-full" />
+              </div>
+              <div className="flex flex-col gap-2 sm:col-span-2">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-4 w-20" />
+                  <Skeleton className="h-4 w-24" />
+                </div>
+                <Skeleton className="h-2 w-full" />
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <Cpu className="h-4 w-4" aria-hidden="true" /> CPU
+                  </span>
+                  <span className="font-medium tabular-nums">
+                    {formatPercent(summary.cpu_pct)}
+                  </span>
+                </div>
+                <Progress
+                  value={summary.cpu_pct}
+                  aria-label="Uso de CPU"
+                  className={progressClass(usageTone(summary.cpu_pct))}
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <MemoryStick className="h-4 w-4" aria-hidden="true" />
+                    Memória
+                  </span>
+                  <span className="font-medium tabular-nums">
+                    {formatBytes(memUsed)} / {formatBytes(mem?.total ?? 0)}
+                    {" "}
+                    <span className="text-muted-foreground">
+                      ({formatPercent(memUsedPct)})
+                    </span>
+                  </span>
+                </div>
+                <Progress
+                  value={memUsedPct}
+                  aria-label="Uso de memória"
+                  className={progressClass(usageTone(memUsedPct))}
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Cache {formatBytes(mem?.cached ?? 0)} · buffers{" "}
+                  {formatBytes(mem?.buffers ?? 0)}
+                </p>
+              </div>
+              <div className="flex flex-col gap-2 sm:col-span-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <Gauge className="h-4 w-4" aria-hidden="true" /> Swap
+                  </span>
+                  <span className="font-medium tabular-nums">
+                    {formatBytes(swapUsed)} /{" "}
+                    {formatBytes(mem?.swap_total ?? 0)}
+                    {" "}
+                    <span className="text-muted-foreground">
+                      ({formatPercent(swapUsedPct)})
+                    </span>
+                  </span>
+                </div>
+                <Progress
+                  value={swapUsedPct}
+                  aria-label="Uso de swap"
+                  className={progressClass(usageTone(swapUsedPct), "sm")}
+                />
+              </div>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground sm:col-span-2">
+                <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  Uptime: {formatDuration(summary.uptime_seconds)}
+                </span>
+                {summary.accounting_note !== undefined ? (
+                  <Badge variant="outline" className="ml-auto">
+                    <Activity className="h-3 w-3" aria-hidden="true" />
+                    {summary.accounting_note}
+                  </Badge>
+                ) : null}
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>
