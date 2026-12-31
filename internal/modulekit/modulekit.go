@@ -136,7 +136,7 @@ func DecodeBody(w http.ResponseWriter, r *http.Request, limit int64, v any) erro
 	if err := dec.Decode(v); err != nil {
 		return err
 	}
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+	if err := dec.Decode(struct{}{}); !errors.Is(err, io.EOF) {
 		return errors.New("body must contain one json value")
 	}
 	return nil

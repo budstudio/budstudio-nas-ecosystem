@@ -79,16 +79,19 @@ func (c *Config) defaults() {
 
 // Server is the nas-core instance.
 type Server struct {
-	cfg      Config
-	log      *slog.Logger
-	sessions *session.Store
-	policy   *permissions.Policy
-	identity *identity.NSS
-	hub      *events.Hub
-	modules  []modules.Manifest
-	auth     authhelper.Authenticator
-	limiter  *loginLimiter
-	web      http.Handler
+	cfg        Config
+	log        *slog.Logger
+	sessions   *session.Store
+	policyMu   sync.RWMutex
+	policyPath string
+	policyMod  time.Time
+	policy     *permissions.Policy
+	identity   *identity.NSS
+	hub        *events.Hub
+	modules    []modules.Manifest
+	auth       authhelper.Authenticator
+	limiter    *loginLimiter
+	web        http.Handler
 
 	brandMu  sync.RWMutex
 	branding branding.Branding
@@ -117,7 +120,8 @@ func New(cfg Config, log *slog.Logger) (*Server, error) {
 		return nil, err
 	}
 
-	policy, perr := permissions.Load(filepath.Join(cfg.EtcDir, "permissions.json"))
+	policyPath := filepath.Join(cfg.EtcDir, "permissions.json")
+	policy, perr := permissions.Load(policyPath)
 	if perr != nil {
 		if errors.Is(perr, permissions.ErrNoPolicy) {
 			log.Warn("permissions: no policy file, denying all module access", "path", filepath.Join(cfg.EtcDir, "permissions.json"))
@@ -131,26 +135,34 @@ func New(cfg Config, log *slog.Logger) (*Server, error) {
 		log.Error("branding: invalid file, using defaults", "err", berr)
 	}
 
+	srv := &Server{
+		cfg:        cfg,
+		log:        log,
+		sessions:   store,
+		policyPath: policyPath,
+		policy:     policy,
+		identity:   identity.NewNSS(time.Minute),
+		hub:        events.NewHub(200),
+		auth:       cfg.Auth,
+		limiter:    newLoginLimiter(cfg.LoginAttempts, time.Minute),
+		mux:        http.NewServeMux(),
+	}
+	if policy != nil {
+		if info, err := os.Stat(policyPath); err == nil {
+			srv.policyMod = info.ModTime()
+		}
+	}
+
 	mods, modErrs := modules.LoadDir(filepath.Join(cfg.EtcDir, "modules.d"))
 	for _, e := range modErrs {
 		log.Error("modules: skipped manifest", "err", e)
 	}
 
-	s := &Server{
-		cfg:      cfg,
-		log:      log,
-		sessions: store,
-		policy:   policy,
-		identity: identity.NewNSS(time.Minute),
-		hub:      events.NewHub(200),
-		modules:  mods,
-		auth:     cfg.Auth,
-		limiter:  newLoginLimiter(cfg.LoginAttempts, time.Minute),
-		branding: brand,
-	}
-	s.buildWeb()
-	s.routes()
-	return s, nil
+	srv.modules = mods
+	srv.branding = brand
+	srv.buildWeb()
+	srv.routes()
+	return srv, nil
 }
 
 // Close releases resources.
@@ -317,12 +329,33 @@ func (s *Server) cleanupLoop(ctx context.Context) {
 
 // --- helpers ---
 
+func (s *Server) currentPolicy() *permissions.Policy {
+	s.policyMu.Lock()
+	defer s.policyMu.Unlock()
+	if s.policyPath != "" {
+		if info, err := os.Stat(s.policyPath); err == nil {
+			if s.policy == nil || info.ModTime().After(s.policyMod) {
+				if loaded, err := permissions.Load(s.policyPath); err == nil {
+					s.policy = loaded
+					s.policyMod = info.ModTime()
+				} else {
+					s.log.Warn("permissions: reload failed", "err", err)
+				}
+			}
+		}
+	}
+	if s.policy == nil {
+		s.policy = permissions.Default()
+	}
+	return s.policy
+}
+
 func (s *Server) permissionsFor(groups []string) []string {
-	return s.policy.PermissionsFor(groups)
+	return s.currentPolicy().PermissionsFor(groups)
 }
 
 func (s *Server) isAdmin(perms []string) bool {
-	return s.policy.Can(perms, "core:admin")
+	return s.currentPolicy().Can(perms, "core:admin")
 }
 
 func (s *Server) groupsFor(username string) ([]string, error) {

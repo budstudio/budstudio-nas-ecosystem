@@ -52,7 +52,7 @@ import {
 } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { FileThumbnail } from "@/components/extend/file-thumbnail"
-import { ChevronDown, ChevronUp, Calendar, FileArchiveIcon, GalleryThumbnails, LayoutGrid, Columns3, ChevronLeft, ArrowRight, X, Search, ArrowUpDown, Filter, LoaderCircle, AlignJustify } from "lucide-react"
+import { ChevronDown, ChevronUp, Calendar, FileArchiveIcon, GalleryThumbnails, LayoutGrid, Columns3, ChevronLeft, ArrowRight, X, Search, ArrowUpDown, Filter, LoaderCircle, AlignJustify, Usb, Unplug } from "lucide-react"
 
 function ArrowDown01Glyph(props: InlineRegistryIconProps) {
   return (
@@ -114,7 +114,7 @@ const LazyXlsxViewerPreview = React.lazy(() =>
     default: mod.XlsxViewerPreview,
   }))
 )
-export type FileSystemView = "icons" | "list" | "columns" | "gallery"
+export type FileSystemView = "icons" | "list" | "columns"
 export type FileSystemFolderItem = {
   kind: "folder"
   /** Folder prefix, e.g. `"invoices/2026/"`. A trailing slash is added when missing. */
@@ -125,6 +125,23 @@ export type FileSystemFolderItem = {
   hasChildren?: boolean
   createdAt?: string
   updatedAt?: string
+  /** Short secondary text shown under the folder name in the icon view. */
+  description?: string
+  /** Full details shown as a tooltip on the folder tile. */
+  details?: string
+  /** When false, opening/entering the folder is disabled. */
+  openable?: boolean
+  /** Changes the folder glyph (for example a removable USB device). */
+  glyph?: "removable"
+  /** Device path used to eject a removable folder, when applicable. */
+  removableDevice?: string
+  /** Quick action shown on the folder tile (for example safe eject). */
+  action?: {
+    label: string
+    loading?: boolean
+    disabled?: boolean
+    onClick: () => void
+  }
 }
 export type FileSystemFileItem = {
   kind: "file"
@@ -1230,16 +1247,15 @@ const VIEW_OPTIONS: Array<{
   label: string
   value: FileSystemView
 }> = [
+  { icon: LayoutThreeColumnGlyph, label: "Columns", value: "columns" },
   { icon: GridViewGlyph, label: "Grid", value: "icons" },
   { icon: LeftToRightListBulletGlyph, label: "List", value: "list" },
-  { icon: LayoutThreeColumnGlyph, label: "Columns", value: "columns" },
-  { icon: GalleryThumbnailsGlyph, label: "Gallery", value: "gallery" },
 ]
 export function FileSystem({
   items,
   className,
   title = "Files",
-  defaultView = "icons",
+  defaultView = "columns",
   view: viewProp,
   onViewChange,
   defaultPath = "",
@@ -1899,6 +1915,7 @@ export function FileSystem({
   const openEntry = React.useCallback(
     (entry: FileSystemEntry) => {
       if (entry.kind === "folder") {
+        if (entry.openable === false) return
         navigateTo(entry.path)
       } else {
         openFile(entry)
@@ -2627,10 +2644,8 @@ export function FileSystem({
           <FileSystemIconsView {...viewProps} />
         ) : view === "list" ? (
           <FileSystemListView {...viewProps} />
-        ) : view === "columns" ? (
-          <FileSystemColumnsView {...viewProps} />
         ) : (
-          <FileSystemGalleryView {...viewProps} />
+          <FileSystemColumnsView {...viewProps} />
         )}
       </div>
       <div
@@ -3906,92 +3921,138 @@ function FileSystemIconsView({
             const isDropTarget =
               entry.kind === "folder" && dropTargetPath === entry.path
             const isDragging = draggingPaths.includes(entry.path)
+            const action = entry.kind === "folder" ? entry.action : undefined
             return (
-              <button
-                key={entry.path}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                data-fs-path={entry.path}
-                data-drop-target={isDropTarget ? "" : undefined}
-                tabIndex={entry.path === tabStopPath ? 0 : -1}
-                ref={(element) => {
-                  if (element) {
-                    itemRefs.current.set(entry.path, element)
-                  } else {
-                    itemRefs.current.delete(entry.path)
+              <div key={entry.path} className="relative min-w-0">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  data-fs-path={entry.path}
+                  data-drop-target={isDropTarget ? "" : undefined}
+                  title={
+                    entry.kind === "folder" && entry.details !== undefined
+                      ? entry.details
+                      : undefined
                   }
-                }}
-                draggable={dragEnabled}
-                onDragStart={(event) => onItemDragStart(entry, event)}
-                onDragEnd={onItemDragEnd}
-                onDragOver={
-                  entry.kind === "folder"
-                    ? (event) => onFolderDragOver(entry, event)
-                    : undefined
-                }
-                onDragLeave={
-                  entry.kind === "folder"
-                    ? (event) => onFolderDragLeave(entry, event)
-                    : undefined
-                }
-                onDrop={
-                  entry.kind === "folder"
-                    ? (event) => onFolderDrop(entry, event)
-                    : undefined
-                }
-                onClick={(event) =>
-                  onSelectItem(entry, {
-                    ctrlKey: event.ctrlKey,
-                    metaKey: event.metaKey,
-                    shiftKey: event.shiftKey,
-                  })
-                }
-                onDoubleClick={() => onOpen(entry)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") onOpen(entry)
-                }}
-                className={cn(
-                  "group flex h-[6.375rem] flex-col items-center gap-1.5 rounded-lg outline-none",
-                  isDragging && "opacity-50"
-                )}
-              >
-                <span
+                  tabIndex={entry.path === tabStopPath ? 0 : -1}
+                  ref={(element) => {
+                    if (element) {
+                      itemRefs.current.set(entry.path, element)
+                    } else {
+                      itemRefs.current.delete(entry.path)
+                    }
+                  }}
+                  draggable={dragEnabled}
+                  onDragStart={(event) => onItemDragStart(entry, event)}
+                  onDragEnd={onItemDragEnd}
+                  onDragOver={
+                    entry.kind === "folder"
+                      ? (event) => onFolderDragOver(entry, event)
+                      : undefined
+                  }
+                  onDragLeave={
+                    entry.kind === "folder"
+                      ? (event) => onFolderDragLeave(entry, event)
+                      : undefined
+                  }
+                  onDrop={
+                    entry.kind === "folder"
+                      ? (event) => onFolderDrop(entry, event)
+                      : undefined
+                  }
+                  onClick={(event) =>
+                    onSelectItem(entry, {
+                      ctrlKey: event.ctrlKey,
+                      metaKey: event.metaKey,
+                      shiftKey: event.shiftKey,
+                    })
+                  }
+                  onDoubleClick={() => onOpen(entry)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") onOpen(entry)
+                  }}
                   className={cn(
-                    "flex h-16 w-20 shrink-0 items-center justify-center rounded-lg p-1 transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring",
-                    isSelected && "bg-accent",
-                    isDropTarget && "bg-accent ring-2 ring-ring"
+                    "group flex h-[6.375rem] w-full flex-col items-center gap-1.5 rounded-lg outline-none",
+                    isDragging && "opacity-50"
                   )}
                 >
-                  {entry.kind === "folder" ? (
-                    <FileSystemFolderGlyph className="h-13 w-auto drop-shadow-sm" />
-                  ) : (
-                    <FileVisual
-                      file={entry}
-                      className={cn(
-                        "rounded-sm shadow-xs",
-                        // Landscape thumbnails get extra width so they fill
-                        // the tile instead of rendering as a short sliver.
-                        (entry.previewAspectRatio ?? 0.78) > 1.2
-                          ? "w-[4.75rem]"
-                          : "w-12"
-                      )}
-                      previewAspectRatio={0.78}
-                      renderFilePreview={renderFilePreview}
-                    />
-                  )}
-                </span>
-                <span
-                  className={cn(
-                    "max-w-full rounded-sm px-1.5 py-px text-center text-xs leading-tight break-words",
-                    isSelected
-                      ? "bg-primary text-primary-foreground"
-                      : "text-foreground"
-                  )}
-                >
-                  <span className="line-clamp-2">{entry.name}</span>
-                </span>
-              </button>
+                  <span
+                    className={cn(
+                      "flex h-16 w-20 shrink-0 items-center justify-center rounded-lg p-1 transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring",
+                      isSelected && "bg-accent",
+                      isDropTarget && "bg-accent ring-2 ring-ring"
+                    )}
+                  >
+                    {entry.kind === "folder" ? (
+                      entry.glyph === "removable" ? (
+                        <Usb className="h-11 w-11 text-muted-foreground drop-shadow-sm" aria-hidden="true" />
+                      ) : (
+                        <FileSystemFolderGlyph className="h-13 w-auto drop-shadow-sm" />
+                      )
+                    ) : (
+                      <FileVisual
+                        file={entry}
+                        className={cn(
+                          "rounded-sm shadow-xs",
+                          // Landscape thumbnails get extra width so they fill
+                          // the tile instead of rendering as a short sliver.
+                          (entry.previewAspectRatio ?? 0.78) > 1.2
+                            ? "w-[4.75rem]"
+                            : "w-12"
+                        )}
+                        previewAspectRatio={0.78}
+                        renderFilePreview={renderFilePreview}
+                      />
+                    )}
+                  </span>
+                  <span
+                    className={cn(
+                      "max-w-full rounded-sm px-1.5 py-px text-center text-xs leading-tight break-words",
+                      isSelected
+                        ? "bg-primary text-primary-foreground"
+                        : "text-foreground"
+                    )}
+                  >
+                    <span className="line-clamp-2">{entry.name}</span>
+                    {entry.kind === "folder" &&
+                    entry.description !== undefined &&
+                    entry.description !== "" ? (
+                      <span
+                        className={cn(
+                          "block truncate text-[10px] font-normal",
+                          isSelected
+                            ? "text-primary-foreground/80"
+                            : "text-muted-foreground"
+                        )}
+                      >
+                        {entry.description}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+                {action !== undefined ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="icon-xs"
+                    loading={action.loading === true}
+                    disabled={action.disabled === true ? true : undefined}
+                    aria-label={action.label}
+                    title={action.label}
+                    className="absolute right-0 top-0 z-10 shadow-sm"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      action.onClick()
+                    }}
+                    onDoubleClick={(event) => {
+                      event.stopPropagation()
+                    }}
+                  >
+                    {action.loading === true ? null : <Unplug className="size-3" />}
+                  </Button>
+                ) : null}
+              </div>
             )
           })}
         </div>
@@ -5150,6 +5211,11 @@ const FileSystemColumn = React.memo(function FileSystemColumn({
                   onKeyDown={(event) => {
                     if (event.key === "Enter") onOpen(entry)
                   }}
+                  title={
+                    entry.kind === "folder" && entry.details !== undefined
+                      ? entry.details
+                      : entry.name
+                  }
                   className={cn(
                     "flex h-7 shrink-0 items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isSelected
@@ -5162,7 +5228,14 @@ const FileSystemColumn = React.memo(function FileSystemColumn({
                   )}
                 >
                   {entry.kind === "folder" ? (
-                    <FileSystemFolderGlyph className="h-3.5 w-auto shrink-0" />
+                    entry.glyph === "removable" ? (
+                      <Usb
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <FileSystemFolderGlyph className="h-3.5 w-auto shrink-0" />
+                    )
                   ) : coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element -- Cover thumbnails come from caller-provided file preview URLs.
                     <img
@@ -5568,7 +5641,14 @@ function FileSystemGalleryView(props: FileSystemViewProps) {
                   )}
                 >
                   {entry.kind === "folder" ? (
-                    <FileSystemFolderGlyph className="h-9 w-auto" />
+                    entry.glyph === "removable" ? (
+                      <Usb
+                        className="size-9 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <FileSystemFolderGlyph className="h-9 w-auto" />
+                    )
                   ) : (
                     <FileVisual
                       file={entry}
@@ -5586,7 +5666,14 @@ function FileSystemGalleryView(props: FileSystemViewProps) {
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center p-3">
           {activeEntry?.kind === "folder" ? (
-            <FileSystemFolderGlyph className="h-40 max-h-full w-auto drop-shadow-md" />
+            activeEntry.glyph === "removable" ? (
+              <Usb
+                className="h-40 max-h-full w-auto text-muted-foreground drop-shadow-md"
+                aria-hidden="true"
+              />
+            ) : (
+              <FileSystemFolderGlyph className="h-40 max-h-full w-auto drop-shadow-md" />
+            )
           ) : activeFile && !attachedStagePaths.includes(activeFile.path) ? (
             <InlineSpinner className="size-6 text-muted-foreground" />
           ) : null}
@@ -5635,6 +5722,8 @@ function FileSystemGalleryView(props: FileSystemViewProps) {
                   previewAspectRatio={0.78}
                   renderFilePreview={renderFilePreview}
                 />
+              ) : activeEntry?.glyph === "removable" ? (
+                <Usb className="h-8 w-auto shrink-0 text-muted-foreground" aria-hidden="true" />
               ) : (
                 <FileSystemFolderGlyph className="h-8 w-auto shrink-0" />
               )}

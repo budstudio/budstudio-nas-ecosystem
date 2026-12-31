@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type * as React from "react";
 import { Link, useLocation } from "react-router-dom";
+import { ChevronDown } from "lucide-react";
 import { NavUser } from "@/components/nav-user";
 import { ModuleIcon } from "@/components/ModuleIcon";
 import {
@@ -14,6 +15,9 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/useAuth";
@@ -21,11 +25,18 @@ import { useBranding } from "@/hooks/useBranding";
 import { useModulesQuery } from "@/hooks/useModules";
 import { logoSrc } from "@/lib/branding";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  INTEGRATION_BASE_ROUTE,
+  integrationNavGroups,
+} from "@/lib/integrations-nav";
+import { cn } from "cn";
 
 interface NavItem {
+  id: string;
   to: string;
   label: string;
   icon: string;
+  hasIntegrationSubmenu: boolean;
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
@@ -37,16 +48,38 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     [modulesQuery.data],
   );
   const location = useLocation();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile, state } = useSidebar();
+  const [integrationsOpen, setIntegrationsOpen] = useState(true);
 
   const logo = logoSrc(branding, theme);
+  const integrationsActive = location.pathname.startsWith(INTEGRATION_BASE_ROUTE);
+
+  useEffect(() => {
+    if (integrationsActive) {
+      setIntegrationsOpen(true);
+    }
+  }, [integrationsActive, location.pathname]);
 
   const mainItems = useMemo<NavItem[]>(() => {
     const items: NavItem[] = [
-      { to: "/", label: "Visão geral", icon: "dashboard" },
+      {
+        id: "dashboard",
+        to: "/",
+        label: "Visão geral",
+        icon: "dashboard",
+        hasIntegrationSubmenu: false,
+      },
     ];
     for (const mod of modules) {
-      items.push({ to: mod.route, label: mod.name, icon: mod.icon });
+      items.push({
+        id: mod.id,
+        to: mod.route,
+        label: mod.name,
+        icon: mod.icon,
+        hasIntegrationSubmenu:
+          mod.id === "integrations" ||
+          mod.route.startsWith(INTEGRATION_BASE_ROUTE),
+      });
     }
     return items;
   }, [modules]);
@@ -54,7 +87,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const secondaryItems = useMemo<NavItem[]>(() => {
     const items: NavItem[] = [];
     if (can("core:admin")) {
-      items.push({ to: "/settings", label: "Configurações", icon: "settings" });
+      items.push({
+        id: "settings",
+        to: "/settings",
+        label: "Configurações",
+        icon: "settings",
+        hasIntegrationSubmenu: false,
+      });
     }
     return items;
   }, [can]);
@@ -70,19 +109,86 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     }
   };
 
-  const renderItems = (items: NavItem[]) =>
-    items.map((item) => (
-      <SidebarMenuItem key={item.to}>
-        <SidebarMenuButton
-          render={<Link to={item.to} onClick={closeMobile} />}
-          isActive={isItemActive(item.to)}
-          tooltip={item.label}
-        >
-          <ModuleIcon name={item.icon} />
-          <span>{item.label}</span>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
+  const renderIntegrationSubmenu = () => {
+    if (state === "collapsed") {
+      const firstItem = integrationNavGroups[0]?.items[0];
+      if (firstItem === undefined) return null;
+      return (
+        <SidebarMenuSubItem>
+          <SidebarMenuSubButton
+            render={<Link to={firstItem.to} onClick={closeMobile} />}
+            isActive={isItemActive(firstItem.to)}
+          >
+            <span>{firstItem.label}</span>
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
+      );
+    }
+    return integrationNavGroups.map((group) => (
+      <li key={group.id} className="list-none">
+        <p className="px-3 pt-1 pb-0.5 font-mono text-[10px] font-medium uppercase tracking-wide text-sidebar-foreground/50">
+          {group.label}
+        </p>
+        <SidebarMenuSub className="mx-0 border-l-0 px-0">
+          {group.items.map((item) => (
+            <SidebarMenuSubItem key={item.to}>
+              <SidebarMenuSubButton
+                render={<Link to={item.to} onClick={closeMobile} />}
+                isActive={isItemActive(item.to)}
+                title={item.description}
+              >
+                <ModuleIcon name={item.icon} />
+                <span>{item.label}</span>
+              </SidebarMenuSubButton>
+            </SidebarMenuSubItem>
+          ))}
+        </SidebarMenuSub>
+      </li>
     ));
+  };
+
+  const renderItems = (items: NavItem[]) =>
+    items.map((item) => {
+      if (!item.hasIntegrationSubmenu) {
+        return (
+          <SidebarMenuItem key={item.to}>
+            <SidebarMenuButton
+              render={<Link to={item.to} onClick={closeMobile} />}
+              isActive={isItemActive(item.to)}
+              tooltip={item.label}
+            >
+              <ModuleIcon name={item.icon} />
+              <span>{item.label}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        );
+      }
+      const active = isItemActive(item.to);
+      return (
+        <SidebarMenuItem key={item.to} className="flex flex-col gap-1">
+          <SidebarMenuButton
+            type="button"
+            isActive={active}
+            tooltip={item.label}
+            aria-expanded={integrationsOpen}
+            onClick={() => setIntegrationsOpen((open) => !open)}
+          >
+            <ModuleIcon name={item.icon} />
+            <span>{item.label}</span>
+            <ChevronDown
+              className={cn(
+                "ml-auto transition-transform duration-200",
+                integrationsOpen && "rotate-180",
+              )}
+              aria-hidden="true"
+            />
+          </SidebarMenuButton>
+          {integrationsOpen ? (
+            <SidebarMenuSub className="mt-0">{renderIntegrationSubmenu()}</SidebarMenuSub>
+          ) : null}
+        </SidebarMenuItem>
+      );
+    });
 
   return (
     <Sidebar collapsible="icon" {...props}>

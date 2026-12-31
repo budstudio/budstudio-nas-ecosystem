@@ -1,5 +1,5 @@
 {
-  "rclone": "rclone",
-  "remotes": [],
-  "dest_roots": ["/srv"]
+  "local_roots": ["/srv", "/media", "/mnt", "/run/media", "/volume1"],
+  "gdrive_client_id": "",
+  "gdrive_client_secret": ""
 }

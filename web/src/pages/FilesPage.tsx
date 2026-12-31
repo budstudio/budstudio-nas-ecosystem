@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -18,16 +19,17 @@ import {
   Download,
   ExternalLink,
   FilePenLine,
-  FolderInput,
   FolderOpen,
   FolderPlus,
   Info,
-  Move,
+  Loader2Icon,
   Music,
   Pencil,
+  RefreshCw,
   Share2,
   Trash2,
-  Loader2Icon,
+  Unplug,
+  Usb,
 } from "lucide-react";
 import { FileSystem } from "@/components/extend/file-system";
 import {
@@ -68,6 +70,7 @@ import { absoluteUrl, copyToClipboard } from "@/lib/clipboard";
 import {
   formatBytes,
   formatDateTime,
+  formatPercent,
 } from "@/lib/format";
 import {
   FilesTransferDialog,
@@ -77,9 +80,11 @@ import type {
   FilesBrowseEntry,
   FilesBrowseResponse,
   FilesRoot,
+  RemovableDevice,
 } from "@/types/api";
 
 const EMPTY_ROOTS: FilesRoot[] = [];
+const EMPTY_REMOVABLE_DEVICES: RemovableDevice[] = [];
 
 function rawFileUrl(filePath: string, download = false): string {
   return absoluteUrl(
@@ -100,6 +105,18 @@ function parentFolderPath(internalPath: string): string {
   const clean = internalPath.replace(/\/+$/, "");
   const slash = clean.lastIndexOf("/");
   return slash < 0 ? "" : `${clean.slice(0, slash)}/`;
+}
+
+function isRemovableEntry(item: FileSystemItem): boolean {
+  return item.kind === "folder" && item.glyph === "removable";
+}
+
+function removableDeviceName(item: FileSystemItem): string | null {
+  if (!isRemovableEntry(item)) {
+    return null;
+  }
+  const value = item.path.replace(/^removable:/, "").replace(/\/+$/, "");
+  return value === "" ? null : value;
 }
 
 type RootModel = {
@@ -413,11 +430,17 @@ export default function FilesPage() {
   );
 
   const [currentFolder, setCurrentFolder] = useState(initialFolder);
+  const [fileSystemKey, setFileSystemKey] = useState(0);
+  const [ejectedMountpoints, setEjectedMountpoints] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const knownRemovableMountpointsRef = useRef(new Set<string>());
   const [isFolderRestored, setIsFolderRestored] = useState(
     initialFolder === "",
   );
   const [selectedItems, setSelectedItems] = useState<FileSystemItem[]>([]);
   const [contextMenu, setContextMenu] = useState<{
+    empty?: boolean;
     items: FileSystemItem[];
     x: number;
     y: number;
@@ -468,10 +491,18 @@ export default function FilesPage() {
   const roots = rootsQuery.data?.roots ?? EMPTY_ROOTS;
   const rootModel = useMemo(() => buildRootModel(roots), [roots]);
 
+  const removableQuery = useQuery({
+    queryKey: ["files", "removable"],
+    queryFn: ({ signal }) => api.filesRemovable(signal),
+    refetchInterval: 5000,
+  });
+  const removableDevices = removableQuery.data?.devices ?? EMPTY_REMOVABLE_DEVICES;
+
   const fetchFolderItems = useCallback(
     async (internalPath: string): Promise<FileSystemItem[]> => {
       const real = internalToReal(internalPath, rootModel.aliasToReal);
       if (real === null) {
+        toast.error("Raiz não encontrada.");
         throw new Error("Raiz não encontrada.");
       }
       const data = await queryClient.fetchQuery<FilesBrowseResponse>({
@@ -623,7 +654,9 @@ export default function FilesPage() {
           try {
             await reloadFolder(folder);
           } catch (err) {
-            setBrowserError(errorMessage(err));
+            if (errorMessage(err) !== "Raiz não encontrada.") {
+          setBrowserError(errorMessage(err));
+        }
           }
         }),
       );
@@ -648,7 +681,9 @@ export default function FilesPage() {
       await refreshAfterMutation();
     },
     onError: (err) => {
-      setBrowserError(errorMessage(err));
+      if (errorMessage(err) !== "Raiz não encontrada.") {
+          setBrowserError(errorMessage(err));
+        }
     },
   });
 
@@ -661,7 +696,9 @@ export default function FilesPage() {
       await refreshAfterMutation(input.internalPath, true);
     },
     onError: (err) => {
-      setBrowserError(errorMessage(err));
+      if (errorMessage(err) !== "Raiz não encontrada.") {
+          setBrowserError(errorMessage(err));
+        }
     },
   });
 
@@ -684,7 +721,9 @@ export default function FilesPage() {
       await refreshAfterMutation(undefined, true);
     },
     onError: (err) => {
-      setBrowserError(errorMessage(err));
+      if (errorMessage(err) !== "Raiz não encontrada.") {
+          setBrowserError(errorMessage(err));
+        }
     },
   });
 
@@ -931,7 +970,9 @@ export default function FilesPage() {
         try {
           await reloadFolder(currentFolder);
         } catch (err) {
+          if (errorMessage(err) !== "Raiz não encontrada.") {
           setBrowserError(errorMessage(err));
+        }
         }
       }
     },
@@ -941,13 +982,286 @@ export default function FilesPage() {
     },
   });
 
+  const ejectMutation = useMutation({
+    mutationFn: (device: string) => api.filesEjectRemovable(device),
+    onSuccess: async () => {
+      const device = removableDevices.find(
+        (item) =>
+          item.device === ejectMutation.variables ||
+          item.name === ejectMutation.variables,
+      );
+      const mountpoints = new Set<string>();
+      if (device?.mountpoint !== undefined && device.mountpoint !== "") {
+        mountpoints.add(device.mountpoint.replace(/\/+$/, ""));
+      }
+      for (const volume of device?.volumes ?? []) {
+        if (volume.mountpoint !== undefined && volume.mountpoint !== "") {
+          mountpoints.add(volume.mountpoint.replace(/\/+$/, ""));
+        }
+      }
+      if (mountpoints.size > 0) {
+        setEjectedMountpoints((previous) => {
+          const next = new Set(previous);
+          for (const mountpoint of mountpoints) {
+            next.add(mountpoint);
+          }
+          return next;
+        });
+      }
+      toast.success("Dispositivo ejetado com segurança.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["files", "removable"] }),
+        queryClient.invalidateQueries({ queryKey: ["files", "roots"] }),
+      ]);
+    },
+    onError: (err) => {
+      toast.error(errorMessage(err));
+    },
+  });
+
+  const removableItems = useMemo<FileSystemFolderItem[]>(() => {
+    const mountedRootPaths = new Set(roots.map((root) => root.path));
+    return removableDevices
+      .filter(
+        (device) =>
+          !(
+            device.mounted &&
+            device.mountpoint !== undefined &&
+            mountedRootPaths.has(device.mountpoint)
+          ),
+      )
+      .map((device) => {
+      const name =
+        device.model !== undefined && device.model !== ""
+          ? device.model
+          : device.label !== undefined && device.label !== ""
+            ? device.label
+            : `Dispositivo ${device.name}`;
+      const usage = device.volumes.find(
+        (volume) => volume.usage !== undefined && volume.usage.total_bytes > 0,
+      )?.usage;
+      const descriptionParts = [formatBytes(device.size_bytes)];
+      if (usage !== undefined) {
+        descriptionParts.push(`${formatPercent(usage.used_pct)} usado`);
+        descriptionParts.push(`${formatBytes(usage.avail_bytes)} livres`);
+      } else if (device.mounted) {
+        descriptionParts.push("uso indisponível");
+      } else {
+        descriptionParts.push("não montado");
+      }
+      const detailParts = [
+        device.device,
+        device.vendor,
+        device.serial !== undefined && device.serial !== ""
+          ? `S/N ${device.serial}`
+          : undefined,
+        device.label !== undefined && device.label !== ""
+          ? `Rótulo ${device.label}`
+          : undefined,
+        device.fstype !== undefined && device.fstype !== ""
+          ? device.fstype.toUpperCase()
+          : undefined,
+        device.mountpoint !== undefined && device.mountpoint !== ""
+          ? device.mountpoint
+          : undefined,
+        usage !== undefined
+          ? `${formatBytes(usage.used_bytes)} usados de ${formatBytes(usage.total_bytes)} · ${formatBytes(usage.avail_bytes)} disponíveis`
+          : `Capacidade ${formatBytes(device.size_bytes)}`,
+      ].filter((value): value is string => value !== undefined && value !== "");
+      return {
+        kind: "folder",
+        path: `removable:${device.name}/`,
+        name,
+        description: descriptionParts.join(" · "),
+        details: detailParts.join(" · "),
+        openable: false,
+        glyph: "removable",
+        removableDevice: device.device,
+        action: {
+          label: "Ejetar com segurança",
+          loading:
+            ejectMutation.isPending &&
+            ejectMutation.variables === device.device,
+          disabled:
+            ejectMutation.isPending &&
+            ejectMutation.variables !== device.device,
+          onClick: () => {
+            ejectMutation.mutate(device.device);
+          },
+        },
+      };
+    });
+  }, [removableDevices, ejectMutation, roots]);
+
+  const removableByMountpoint = useMemo(() => {
+    const map = new Map<string, (typeof removableDevices)[number]>();
+    for (const device of removableDevices) {
+      if (device.mountpoint !== undefined && device.mountpoint !== "") {
+        map.set(device.mountpoint.replace(/\/+$/, ""), device);
+      }
+      for (const volume of device.volumes) {
+        if (volume.mountpoint !== undefined && volume.mountpoint !== "") {
+          map.set(volume.mountpoint.replace(/\/+$/, ""), device);
+        }
+      }
+    }
+    return map;
+  }, [removableDevices]);
+
+  useEffect(() => {
+    for (const device of removableDevices) {
+      if (device.mountpoint !== undefined && device.mountpoint !== "") {
+        knownRemovableMountpointsRef.current.add(device.mountpoint.replace(/\/+$/, ""));
+      }
+      for (const volume of device.volumes) {
+        if (volume.mountpoint !== undefined && volume.mountpoint !== "") {
+          knownRemovableMountpointsRef.current.add(volume.mountpoint.replace(/\/+$/, ""));
+        }
+      }
+    }
+    setEjectedMountpoints((previous) => {
+      if (previous.size === 0) return previous;
+      const mounted = new Set<string>();
+      for (const device of removableDevices) {
+        if (device.mounted && device.mountpoint !== undefined && device.mountpoint !== "") {
+          mounted.add(device.mountpoint.replace(/\/+$/, ""));
+        }
+        for (const volume of device.volumes) {
+          if (volume.mounted && volume.mountpoint !== undefined && volume.mountpoint !== "") {
+            mounted.add(volume.mountpoint.replace(/\/+$/, ""));
+          }
+        }
+      }
+      let changed = false;
+      const next = new Set(previous);
+      for (const mountpoint of previous) {
+        if (mounted.has(mountpoint)) {
+          next.delete(mountpoint);
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, [removableDevices]);
+
+  useEffect(() => {
+    if (currentFolder === "") return;
+    const real = internalToReal(
+      ensureFolderPath(currentFolder),
+      rootModel.aliasToReal,
+    );
+    const rootAlias = currentFolder.split("/")[0] ?? "";
+    const rootReal = rootModel.aliasToReal.get(rootAlias);
+    const normalizedRootReal = rootReal?.replace(/\/+$/, "");
+    const isStaleRemovable =
+      normalizedRootReal !== undefined &&
+      (ejectedMountpoints.has(normalizedRootReal) ||
+        (knownRemovableMountpointsRef.current.has(normalizedRootReal) &&
+          !removableByMountpoint.has(normalizedRootReal)));
+    if (real !== null && !isStaleRemovable) return;
+    setCurrentFolder("");
+    setListings({});
+    setFileSystemKey((value) => value + 1);
+  }, [currentFolder, rootModel.aliasToReal, removableByMountpoint, ejectedMountpoints]);
+
+  const enhancedRootItems = useMemo<FileSystemFolderItem[]>(() => {
+    return rootModel.items.flatMap((item) => {
+      const alias = item.path.replace(/\/+$/, "");
+      const realPath = rootModel.aliasToReal.get(alias);
+      const normalizedRealPath = realPath?.replace(/\/+$/, "");
+      if (
+        normalizedRealPath !== undefined &&
+        (ejectedMountpoints.has(normalizedRealPath) ||
+          (knownRemovableMountpointsRef.current.has(normalizedRealPath) &&
+            !removableByMountpoint.has(normalizedRealPath)))
+      ) {
+        return [];
+      }
+      const device =
+        normalizedRealPath !== undefined
+          ? removableByMountpoint.get(normalizedRealPath)
+          : undefined;
+      if (device === undefined) {
+        return [item];
+      }
+      const usage = device.volumes.find(
+        (volume) => volume.usage !== undefined && volume.usage.total_bytes > 0,
+      )?.usage;
+      const descriptionParts = [formatBytes(device.size_bytes)];
+      if (usage !== undefined) {
+        descriptionParts.push(`${formatPercent(usage.used_pct)} usado`);
+        descriptionParts.push(`${formatBytes(usage.avail_bytes)} livres`);
+      } else if (device.mounted) {
+        descriptionParts.push("uso indisponível");
+      } else {
+        descriptionParts.push("não montado");
+      }
+      const detailParts = [
+        device.device,
+        device.vendor,
+        device.serial !== undefined && device.serial !== ""
+          ? `S/N ${device.serial}`
+          : undefined,
+        device.label !== undefined && device.label !== ""
+          ? `Rótulo ${device.label}`
+          : undefined,
+        device.fstype !== undefined && device.fstype !== ""
+          ? device.fstype.toUpperCase()
+          : undefined,
+        device.mountpoint !== undefined && device.mountpoint !== ""
+          ? device.mountpoint
+          : undefined,
+        usage !== undefined
+          ? `${formatBytes(usage.used_bytes)} usados de ${formatBytes(usage.total_bytes)} · ${formatBytes(usage.avail_bytes)} disponíveis`
+          : `Capacidade ${formatBytes(device.size_bytes)}`,
+      ].filter((value): value is string => value !== undefined && value !== "");
+      const removableName =
+        device.model !== undefined && device.model !== ""
+          ? device.model
+          : device.label !== undefined && device.label !== ""
+            ? device.label
+            : `Dispositivo ${device.name}`;
+      return [
+        {
+        ...item,
+        name: removableName,
+        glyph: "removable",
+        removableDevice: device.device,
+        description: descriptionParts.join(" · "),
+        details: detailParts.join(" · "),
+        action: {
+          label: "Ejetar com segurança",
+          loading:
+            ejectMutation.isPending &&
+            ejectMutation.variables === device.device,
+          disabled:
+            ejectMutation.isPending &&
+            ejectMutation.variables !== device.device,
+          onClick: () => {
+            ejectMutation.mutate(device.device);
+          },
+        },
+        },
+      ];
+    });
+  }, [
+    rootModel.items,
+    rootModel.aliasToReal,
+    removableByMountpoint,
+    ejectedMountpoints,
+    ejectMutation,
+  ]);
+
   const items = useMemo<FileSystemItem[]>(() => {
-    const manifest: FileSystemItem[] = [...rootModel.items];
+    const manifest: FileSystemItem[] = [
+      ...enhancedRootItems,
+      ...removableItems,
+    ];
     for (const list of Object.values(listings)) {
       manifest.push(...list);
     }
     return manifest;
-  }, [rootModel.items, listings]);
+  }, [enhancedRootItems, removableItems, listings]);
 
   const itemsByPath = useMemo(() => {
     const map = new Map<string, FileSystemItem>();
@@ -966,7 +1280,9 @@ export default function FilesPage() {
         setBrowserError(null);
         return { items: [] };
       } catch (err) {
-        setBrowserError(errorMessage(err));
+        if (errorMessage(err) !== "Raiz não encontrada.") {
+          setBrowserError(errorMessage(err));
+        }
         throw err;
       }
     },
@@ -1018,12 +1334,30 @@ export default function FilesPage() {
     [rootModel.aliasToReal],
   );
 
-  const contextItems = contextMenu?.items ?? [];
+  const entryIsRoot = (item: FileSystemItem): boolean =>
+    item.kind === "folder" &&
+    !isRemovableEntry(item) &&
+    !item.path.replace(/\/+$/, "").includes("/");
+
+  const currentFolderName =
+    currentFolder === ""
+      ? "Arquivos"
+      : (itemsByPath.get(ensureFolderPath(currentFolder))?.name ??
+          currentFolder.replace(/\/+$/, "").split("/").pop() ??
+          "Pasta atual");
+  const contextIsEmpty = contextMenu?.empty === true;
+  const contextItems = contextIsEmpty ? [] : (contextMenu?.items ?? []);
   const contextSingle =
     contextItems.length === 1 ? (contextItems[0] ?? null) : null;
   const contextRealPaths = contextItems.map((item) =>
     internalToReal(item.path, rootModel.aliasToReal),
   );
+  const contextRemovableDevice =
+    contextSingle === null
+      ? null
+      : contextSingle.kind === "folder" && contextSingle.removableDevice !== undefined
+        ? contextSingle.removableDevice
+        : removableDeviceName(contextSingle);
   const contextEditorKind =
     contextSingle?.kind === "file" ? editorKindForFile(contextSingle) : null;
   const contextExtractableItems = contextItems.filter(
@@ -1031,25 +1365,31 @@ export default function FilesPage() {
       item.kind === "file" &&
       isExtractableArchiveName(item.name ?? item.path),
   );
-  const contextCreateFolderPath =
-    contextSingle === null
+  const contextCopyableItems = contextItems.filter(
+    (item) => !entryIsRoot(item) && !isRemovableEntry(item),
+  );
+  const contextDeletableItems = contextItems.filter(
+    (item) => !entryIsRoot(item) && !isRemovableEntry(item),
+  );
+  const contextCompressableItems = contextItems.filter(
+    (item) => !entryIsRoot(item) && !isRemovableEntry(item),
+  );
+  const currentFolderRealPath =
+    currentFolder === ""
       ? null
-      : contextSingle.kind === "folder"
+      : internalToReal(ensureFolderPath(currentFolder), rootModel.aliasToReal);
+  const contextCreateFolderPath = contextIsEmpty
+    ? currentFolderRealPath
+    : contextSingle === null
+      ? null
+      : contextSingle.kind === "folder" && !isRemovableEntry(contextSingle)
         ? (contextRealPaths[0] ?? null)
-        : internalToReal(
-            parentFolderPath(contextSingle.path),
-            rootModel.aliasToReal,
-          );
-  const contextPasteInternalPath =
-    contextSingle?.kind === "folder"
-      ? ensureFolderPath(contextSingle.path)
-      : contextSingle !== null
-        ? parentFolderPath(contextSingle.path)
-        : currentFolder;
-  const contextPasteRealPath =
-    contextPasteInternalPath === ""
-      ? null
-      : internalToReal(contextPasteInternalPath, rootModel.aliasToReal);
+        : null;
+  const contextPasteRealPath = contextIsEmpty
+    ? currentFolderRealPath
+    : contextSingle?.kind === "folder" && !isRemovableEntry(contextSingle)
+      ? (contextRealPaths[0] ?? null)
+      : null;
   const contextAnchor = useMemo(
     () =>
       contextMenu === null
@@ -1071,6 +1411,24 @@ export default function FilesPage() {
       return;
     }
     setNewFolderDialog({ targetRealPath, value: "" });
+  };
+
+  const handleRefreshCurrent = async () => {
+    setContextMenu(null);
+    try {
+      if (currentFolder === "") {
+        await Promise.all([
+          rootsQuery.refetch(),
+          removableQuery.refetch(),
+        ]);
+      } else {
+        await reloadFolder(currentFolder);
+      }
+    } catch (err) {
+      if (errorMessage(err) !== "Raiz não encontrada.") {
+          setBrowserError(errorMessage(err));
+        }
+    }
   };
 
   const handleFileAreaContextMenu = (
@@ -1104,8 +1462,13 @@ export default function FilesPage() {
       }
     }
     if (found === undefined) {
-      // Empty area: keep the browser's native context menu and leave any
-      // existing selection untouched.
+      event.preventDefault();
+      setContextMenu({
+        empty: true,
+        items: [],
+        x: event.clientX,
+        y: event.clientY,
+      });
       return;
     }
     event.preventDefault();
@@ -1117,14 +1480,16 @@ export default function FilesPage() {
     if (!alreadySelected) {
       setSelectedItems(items);
     }
-    setContextMenu({ items, x: event.clientX, y: event.clientY });
+    setContextMenu({
+      empty: false,
+      items,
+      x: event.clientX,
+      y: event.clientY,
+    });
   };
 
   const entryRealPath = (item: FileSystemItem): string | null =>
     internalToReal(item.path, rootModel.aliasToReal);
-
-  const entryIsRoot = (item: FileSystemItem): boolean =>
-    item.kind === "folder" && !item.path.replace(/\/+$/, "").includes("/");
 
   const handleEntryInfo = (item: FileSystemItem) => {
     setInfoEntry(item);
@@ -1169,7 +1534,7 @@ export default function FilesPage() {
 
   const handleItemsCompress = (items: FileSystemItem[]) => {
     const reals = items
-      .filter((item) => !entryIsRoot(item))
+      .filter((item) => !entryIsRoot(item) && !isRemovableEntry(item))
       .map((item) => entryRealPath(item))
       .filter((real): real is string => real !== null);
     if (reals.length === 0) {
@@ -1253,30 +1618,10 @@ export default function FilesPage() {
     });
   };
 
-  const handleItemsCopyTo = (items: FileSystemItem[]) => {
-    const realPaths = items
-      .map((item) => entryRealPath(item))
-      .filter((real): real is string => real !== null);
-    if (realPaths.length === 0) {
-      return;
-    }
-    setDestTarget({ mode: "copy", items, realPaths });
-    setDestPath("");
-  };
-
-  const handleItemsMoveTo = (items: FileSystemItem[]) => {
-    const realPaths = items
-      .map((item) => entryRealPath(item))
-      .filter((real): real is string => real !== null);
-    if (realPaths.length === 0) {
-      return;
-    }
-    setDestTarget({ mode: "move", items, realPaths });
-    setDestPath("");
-  };
-
   const handleItemsCopyClipboard = (items: FileSystemItem[]) => {
-    const copyable = items.filter((item) => !entryIsRoot(item));
+    const copyable = items.filter(
+      (item) => !entryIsRoot(item) && !isRemovableEntry(item),
+    );
     const realPaths = copyable
       .map((item) => entryRealPath(item))
       .filter((real): real is string => real !== null);
@@ -1347,7 +1692,7 @@ export default function FilesPage() {
   };
 
   const handleEntryRename = (item: FileSystemItem) => {
-    if (!canWrite || entryIsRoot(item)) {
+    if (!canWrite || entryIsRoot(item) || isRemovableEntry(item)) {
       return;
     }
     const real = entryRealPath(item);
@@ -1363,7 +1708,9 @@ export default function FilesPage() {
     if (!canWrite) {
       return;
     }
-    const deletable = items.filter((item) => !entryIsRoot(item));
+    const deletable = items.filter(
+      (item) => !entryIsRoot(item) && !isRemovableEntry(item),
+    );
     const realPaths = deletable
       .map((item) => entryRealPath(item))
       .filter((real): real is string => real !== null);
@@ -1438,7 +1785,7 @@ export default function FilesPage() {
             <Skeleton className="h-8 w-full" />
             <Skeleton className="h-8 w-full" />
           </div>
-        ) : roots.length === 0 ? (
+        ) : roots.length === 0 && removableDevices.length === 0 ? (
           <EmptyState
             icon={<FolderOpen className="h-5 w-5" aria-hidden="true" />}
             title="Nenhuma raiz configurada"
@@ -1464,9 +1811,10 @@ export default function FilesPage() {
               onContextMenuCapture={handleFileAreaContextMenu}
             >
               <FileSystem
+                key={fileSystemKey}
                 items={items}
                 title="Arquivos"
-                defaultView="icons"
+                defaultView="columns"
                 defaultPath={currentFolder}
                 onPathChange={handlePathChange}
                 selectedPaths={selectedItems.map((item) => item.path)}
@@ -1487,30 +1835,78 @@ export default function FilesPage() {
               sideOffset={4}
               className="w-64"
             >
-              {contextItems.length > 0 ? (
+              {contextMenu !== null ? (
                 <>
                   <ContextMenuGroup>
                     <ContextMenuLabel className="flex items-center gap-2 truncate">
-                      {contextSingle?.kind === "folder" ? (
-                        <FolderOpen
-                          className="h-3.5 w-3.5"
-                          aria-hidden="true"
-                        />
+                      {contextRemovableDevice !== null ? (
+                        <Usb className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : contextSingle?.kind === "folder" ? (
+                        <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                       ) : contextSingle !== null ? (
                         <FilePenLine
                           className="h-3.5 w-3.5"
                           aria-hidden="true"
                         />
-                      ) : null}
+                      ) : (
+                        <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
                       <span className="truncate">
-                        {contextSingle !== null
-                          ? (contextSingle.name ?? contextSingle.path)
-                          : `${contextItems.length} itens selecionados`}
+                        {contextIsEmpty
+                          ? currentFolder === ""
+                            ? "Arquivos"
+                            : currentFolderName
+                          : contextSingle !== null
+                            ? (contextSingle.name ?? contextSingle.path)
+                            : `${contextItems.length} itens selecionados`}
                       </span>
                     </ContextMenuLabel>
                   </ContextMenuGroup>
 
-                  {contextSingle !== null ? (
+                  {contextIsEmpty ? (
+                    <>
+                      <ContextMenuItem
+                        onClick={() => {
+                          void handleRefreshCurrent();
+                        }}
+                      >
+                        <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                        Atualizar
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        onClick={() => {
+                          if (contextCreateFolderPath !== null) {
+                            handleCreateFolder(contextCreateFolderPath);
+                          }
+                        }}
+                        disabled={
+                          !canWrite ||
+                          contextCreateFolderPath === null ||
+                          mkdirMutation.isPending
+                        }
+                      >
+                        <FolderPlus className="h-4 w-4" aria-hidden="true" />
+                        Nova pasta
+                      </ContextMenuItem>
+                      {fileClipboard !== null ? (
+                        <ContextMenuItem
+                          onClick={() => {
+                            handlePasteClipboard();
+                          }}
+                          disabled={
+                            !canWrite ||
+                            contextPasteRealPath === null ||
+                            copyMutation.isPending
+                          }
+                        >
+                          <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
+                          Colar
+                        </ContextMenuItem>
+                      ) : null}
+                    </>
+                  ) : null}
+
+                  {!contextIsEmpty && contextSingle !== null ? (
                     <ContextMenuItem
                       onClick={() => {
                         handleEntryInfo(contextSingle);
@@ -1520,7 +1916,9 @@ export default function FilesPage() {
                       Informações
                     </ContextMenuItem>
                   ) : null}
-                  {contextSingle?.kind === "file" && contextEditorKind !== null ? (
+                  {!contextIsEmpty &&
+                  contextSingle?.kind === "file" &&
+                  contextEditorKind !== null ? (
                     <ContextMenuItem
                       onClick={() => {
                         handleEntryEdit(contextSingle);
@@ -1531,24 +1929,34 @@ export default function FilesPage() {
                     </ContextMenuItem>
                   ) : null}
 
-                  <ContextMenuSeparator />
-
-                  <ContextMenuItem
-                    onClick={() => {
-                      handleItemsCopyClipboard(contextItems);
-                    }}
-                  >
-                    <Copy className="h-4 w-4" aria-hidden="true" />
-                    Copiar
-                  </ContextMenuItem>
-                  {fileClipboard !== null ? (
+                  {!contextIsEmpty &&
+                  !isRemovableEntry(contextSingle ?? ({} as FileSystemItem)) &&
+                  (contextCopyableItems.length > 0 ||
+                    contextPasteRealPath !== null ||
+                    (contextItems.length === 1 && !entryIsRoot(contextSingle!))) ? (
+                    <ContextMenuSeparator />
+                  ) : null}
+                  {!contextIsEmpty && contextCopyableItems.length > 0 ? (
+                    <ContextMenuItem
+                      onClick={() => {
+                        handleItemsCopyClipboard(contextCopyableItems);
+                      }}
+                    >
+                      <Copy className="h-4 w-4" aria-hidden="true" />
+                      Copiar
+                    </ContextMenuItem>
+                  ) : null}
+                  {!contextIsEmpty &&
+                  fileClipboard !== null &&
+                  contextPasteRealPath !== null &&
+                  contextSingle?.kind === "folder" ? (
                     <ContextMenuItem
                       onClick={() => {
                         handlePasteClipboard();
                       }}
                       disabled={
-                        contextPasteRealPath === null ||
                         !canWrite ||
+                        contextPasteRealPath === null ||
                         copyMutation.isPending
                       }
                     >
@@ -1556,77 +1964,78 @@ export default function FilesPage() {
                       Colar
                     </ContextMenuItem>
                   ) : null}
-
-                  <ContextMenuSeparator />
-
-                  <ContextMenuItem
-                    onClick={() => {
-                      handleItemsMoveTo(contextItems);
-                    }}
-                    disabled={!canWrite}
-                  >
-                    <Move className="h-4 w-4" aria-hidden="true" />
-                    Mover para…
-                  </ContextMenuItem>
-                  <ContextMenuItem
-                    onClick={() => {
-                      handleItemsCopyTo(contextItems);
-                    }}
-                  >
-                    <FolderInput className="h-4 w-4" aria-hidden="true" />
-                    Copiar para…
-                  </ContextMenuItem>
-                  {contextItems.length === 1 ? (
+                  {!contextIsEmpty &&
+                  contextItems.length === 1 &&
+                  contextSingle !== null &&
+                  !entryIsRoot(contextSingle) &&
+                  !isRemovableEntry(contextSingle) ? (
                     <ContextMenuItem
                       onClick={() => {
-                        handleEntryRename(contextSingle!);
+                        handleEntryRename(contextSingle);
                       }}
-                      disabled={!canWrite || renameMutation.isPending || entryIsRoot(contextSingle!)}
+                      disabled={
+                        !canWrite ||
+                        renameMutation.isPending ||
+                        entryIsRoot(contextSingle)
+                      }
                     >
                       <Pencil className="h-4 w-4" aria-hidden="true" />
                       Renomear…
                     </ContextMenuItem>
                   ) : null}
-                  {canWrite &&
-                  contextSingle !== null &&
-                  contextCreateFolderPath !== null ? (
+                  {!contextIsEmpty &&
+                  contextSingle?.kind === "folder" &&
+                  !isRemovableEntry(contextSingle) ? (
                     <ContextMenuItem
                       onClick={() => {
-                        handleCreateFolder(contextCreateFolderPath);
+                        if (contextCreateFolderPath !== null) {
+                          handleCreateFolder(contextCreateFolderPath);
+                        }
                       }}
-                      disabled={mkdirMutation.isPending}
+                      disabled={
+                        !canWrite ||
+                        contextCreateFolderPath === null ||
+                        mkdirMutation.isPending
+                      }
                     >
                       <FolderPlus className="h-4 w-4" aria-hidden="true" />
                       Nova pasta
                     </ContextMenuItem>
                   ) : null}
 
-                  <ContextMenuSeparator />
-
-                  <ContextMenuItem
-                    onClick={() => {
-                      handleItemsDownload(contextItems);
-                    }}
-                  >
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                    {contextSingle?.kind === "folder"
-                      ? "Baixar pasta (ZIP)"
-                      : contextSingle !== null
-                        ? "Baixar"
-                        : `Baixar ${contextItems.length} itens (ZIP)`}
-                  </ContextMenuItem>
-                  <ContextMenuItem
-                    onClick={() => {
-                      handleItemsCompress(contextItems);
-                    }}
-                    disabled={!canWrite || compressMutation.isPending}
-                  >
-                    <Archive className="h-4 w-4" aria-hidden="true" />
-                    {contextSingle !== null
-                      ? "Compactar (ZIP)"
-                      : `Compactar ${contextItems.length} itens (ZIP)`}
-                  </ContextMenuItem>
-                  {contextExtractableItems.length > 0 ? (
+                  {!contextIsEmpty &&
+                  contextItems.some((item) => entryRealPath(item) !== null) ? (
+                    <ContextMenuSeparator />
+                  ) : null}
+                  {!contextIsEmpty &&
+                  contextItems.some((item) => entryRealPath(item) !== null) ? (
+                    <ContextMenuItem
+                      onClick={() => {
+                        handleItemsDownload(contextItems);
+                      }}
+                    >
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      {contextSingle?.kind === "folder"
+                        ? "Baixar pasta (ZIP)"
+                        : contextSingle !== null
+                          ? "Baixar"
+                          : `Baixar ${contextItems.length} itens (ZIP)`}
+                    </ContextMenuItem>
+                  ) : null}
+                  {!contextIsEmpty && contextCompressableItems.length > 0 ? (
+                    <ContextMenuItem
+                      onClick={() => {
+                        handleItemsCompress(contextCompressableItems);
+                      }}
+                      disabled={!canWrite || compressMutation.isPending}
+                    >
+                      <Archive className="h-4 w-4" aria-hidden="true" />
+                      {contextSingle !== null
+                        ? "Compactar (ZIP)"
+                        : `Compactar ${contextCompressableItems.length} itens (ZIP)`}
+                    </ContextMenuItem>
+                  ) : null}
+                  {!contextIsEmpty && contextExtractableItems.length > 0 ? (
                     <ContextMenuItem
                       onClick={() => {
                         handleItemsExtract(contextExtractableItems);
@@ -1642,7 +2051,7 @@ export default function FilesPage() {
                         : "Extrair…"}
                     </ContextMenuItem>
                   ) : null}
-                  {contextSingle !== null ? (
+                  {!contextIsEmpty && contextSingle !== null && !isRemovableEntry(contextSingle) ? (
                     <ContextMenuItem
                       onClick={() => {
                         handleEntryShare(contextSingle);
@@ -1654,7 +2063,9 @@ export default function FilesPage() {
                     </ContextMenuItem>
                   ) : null}
 
-                  {contextSingle !== null ? (
+                  {!contextIsEmpty &&
+                  contextSingle !== null &&
+                  !isRemovableEntry(contextSingle) ? (
                     <>
                       <ContextMenuSeparator />
                       <ContextMenuItem
@@ -1679,17 +2090,52 @@ export default function FilesPage() {
                     </>
                   ) : null}
 
-                  <ContextMenuSeparator />
-                  <ContextMenuItem
-                    variant="destructive"
-                    onClick={() => {
-                      handleItemsDelete(contextItems);
-                    }}
-                    disabled={!canWrite || deleteMutation.isPending}
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    Apagar
-                  </ContextMenuItem>
+                  {!contextIsEmpty && contextRemovableDevice !== null ? (
+                    <>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        disabled={
+                          !canWrite ||
+                          (ejectMutation.isPending &&
+                            ejectMutation.variables ===
+                              contextRemovableDevice)
+                        }
+                        onClick={() => {
+                          ejectMutation.mutate(contextRemovableDevice);
+                        }}
+                      >
+                        {ejectMutation.isPending &&
+                        ejectMutation.variables === contextRemovableDevice ? (
+                          <Loader2Icon
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Unplug className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        {ejectMutation.isPending &&
+                        ejectMutation.variables === contextRemovableDevice
+                          ? "Ejetando…"
+                          : "Ejetar com segurança"}
+                      </ContextMenuItem>
+                    </>
+                  ) : null}
+
+                  {!contextIsEmpty && contextDeletableItems.length > 0 ? (
+                    <>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        variant="destructive"
+                        onClick={() => {
+                          handleItemsDelete(contextDeletableItems);
+                        }}
+                        disabled={!canWrite || deleteMutation.isPending}
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        Mover para a lixeira
+                      </ContextMenuItem>
+                    </>
+                  ) : null}
                 </>
               ) : null}
             </ContextMenuContent>
@@ -2149,7 +2595,7 @@ export default function FilesPage() {
                 {deleteMutation.isPending ? (
                   <Loader2Icon className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : null}
-                Apagar
+                Mover para a lixeira
               </Button>
             </div>
           </DialogContent>

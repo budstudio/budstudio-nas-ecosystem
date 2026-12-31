@@ -15,7 +15,6 @@ import type {
   FilesRootsResponse,
   FilesTextResponse,
   FilesWriteResponse,
-  IntegrationJobsResponse,
   LinksResponse,
   LoginResponse,
   ModuleHealth,
@@ -23,11 +22,10 @@ import type {
   NetworkHistory,
   NetworkSummary,
   OkResponse,
-  RemotesResponse,
+  RemovableDevicesResponse,
   SessionsResponse,
   StorageHistory,
   StorageSummary,
-  SyncRequest,
   TransferJobsResponse,
 } from "@/types/api";
 import { withBase } from "@/lib/base";
@@ -58,7 +56,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
-type Method = "GET" | "POST" | "PUT" | "DELETE";
+type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
 interface RequestOptions {
   method?: Method;
@@ -236,6 +234,13 @@ export const api = {
   // Files
   filesRoots: (signal?: AbortSignal) =>
     apiRequest<FilesRootsResponse>("/api/files/roots", signal ? { signal } : {}),
+  filesRemovable: (signal?: AbortSignal) =>
+    apiRequest<RemovableDevicesResponse>("/api/files/removable", signal ? { signal } : {}),
+  filesEjectRemovable: (device: string) =>
+    apiRequest<OkResponse>("/api/files/removable/eject", {
+      method: "POST",
+      body: { device },
+    }),
   filesBrowse: (path: string, signal?: AbortSignal) =>
     apiRequest<FilesBrowseResponse>(
       `/api/files/browse${buildQuery({ path })}`,
@@ -294,12 +299,4 @@ export const api = {
   // Integrations
   integrationsHealth: (signal?: AbortSignal) =>
     apiRequest<ModuleHealth>("/api/integrations/healthz", signal ? { signal } : {}),
-  integrationRemotes: (signal?: AbortSignal) =>
-    apiRequest<RemotesResponse>("/api/integrations/remotes", signal ? { signal } : {}),
-  integrationJobs: (all: boolean, signal?: AbortSignal) =>
-    apiRequest<IntegrationJobsResponse>(`/api/integrations/jobs${buildQuery({ all: all ? "1" : undefined })}`, signal ? { signal } : {}),
-  integrationSync: (body: SyncRequest) =>
-    apiRequest<CreateJobResponse>("/api/integrations/sync", { method: "POST", body }),
-  integrationCancel: (id: string) =>
-    apiRequest<OkResponse>(`/api/integrations/jobs/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

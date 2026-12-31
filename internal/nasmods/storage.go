@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -224,6 +225,11 @@ func (s *storageModule) snapshot() storageSnapshot {
 		name := filepath.Base(mount)
 		if mount == "/" {
 			name = "sistema"
+		} else if a, ok := byDevice[dev]; ok {
+			level := strings.ToUpper(strings.TrimPrefix(strings.ToLower(a.Level), "raid"))
+			name = fmt.Sprintf("RAID %s (%s)", level, a.Name)
+		} else if strings.HasPrefix(mount, "/mnt/") {
+			name = filepath.Base(mount)
 		}
 		vol := volumeView{
 			Name: name, Mount: mount, Device: dev, FSType: fsOf[mount],
