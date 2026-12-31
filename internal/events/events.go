@@ -1,8 +1,3 @@
-// Package events implements the internal event bus over a Unix socket.
-//
-// Modules publish newline-delimited JSON events to /run/nas-core/events.sock.
-// nas-core fans them out to SSE/WebSocket subscribers after permission
-// filtering.
 package events
 
 import (

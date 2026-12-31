@@ -1,13 +1,16 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import {
+  Activity,
   Cloud,
-  CloudDownload,
+  FolderSync,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
   RefreshCw,
-  XCircle,
-  Loader2Icon,
+  Trash2,
 } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,7 +22,6 @@ import {
 } from "@/components/ui/card";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
-import { Field, Input, Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -30,445 +32,444 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useAuth } from "@/hooks/useAuth";
-import { api, errorMessage } from "@/lib/api";
-import { formatBps, formatDateTime } from "@/lib/format";
 import {
-  isActiveStatus,
-  transferStatusLabel,
-  transferStatusTone,
-} from "@/lib/transfers";
-import type { SyncRequest } from "@/types/api";
-import { badgeVariant } from "@/lib/status";
-import { firstIssue, syncSchema } from "@/lib/validation";
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
+import { CloudProviderCard } from "@/components/blocks/cloud-provider-card";
+import { SyncTaskDialog } from "@/components/blocks/sync-task-dialog";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  useAccounts,
+  useIntegrationMutations,
+  useLogs,
+  useProviders,
+  useTasks,
+} from "@/hooks/use-integrations";
+import { formatDateTime } from "@/lib/format";
+import type { SyncTaskConfig, TaskStatus } from "@/types/integrations";
 
-function remoteSource(job: { remote: string; source: string }): string {
-  return `${job.remote}:${job.source}`;
+type PageTab = "providers" | "sync" | "activity";
+
+const directionLabels: Record<string, string> = {
+  bidirectional: "Bidirecional",
+  upload_only: "Somente envio",
+  download_only: "Somente download",
+};
+
+const statusLabels: Record<TaskStatus, string> = {
+  pending: "Pendente",
+  running: "Executando",
+  paused: "Pausada",
+  error: "Erro",
+};
+
+function statusVariant(
+  status: TaskStatus,
+): "default" | "secondary" | "destructive" | "outline" {
+  switch (status) {
+    case "running":
+      return "default";
+    case "error":
+      return "destructive";
+    case "paused":
+      return "outline";
+    default:
+      return "secondary";
+  }
+}
+
+function StatusBadge({ status }: { status: TaskStatus }) {
+  return (
+    <Badge variant={statusVariant(status)}>
+      {statusLabels[status] ?? status}
+    </Badge>
+  );
 }
 
 export default function IntegrationsPage() {
-  const queryClient = useQueryClient();
-  const { user, can } = useAuth();
-  const isAdmin = user?.is_admin ?? false;
+  const { can } = useAuth();
+  const isAdmin = can("integrations:admin");
   const canWrite = can("integrations:write");
 
-  const [remote, setRemote] = useState("");
-  const [source, setSource] = useState("");
-  const [destDir, setDestDir] = useState("");
-  const [bwLimit, setBwLimit] = useState("");
-  const [formError, setFormError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [allUsers, setAllUsers] = useState(false);
-  const all = isAdmin && allUsers;
+  const providersQuery = useProviders();
+  const accountsQuery = useAccounts();
+  const tasksQuery = useTasks();
+  const logsQuery = useLogs(50);
+  const { deleteTask, triggerAction } = useIntegrationMutations();
 
-  const healthQuery = useQuery({
-    queryKey: ["integrations", "health"],
-    queryFn: ({ signal }) => api.integrationsHealth(signal),
-    staleTime: 60_000,
-  });
+  const [tab, setTab] = useState<PageTab>("providers");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<SyncTaskConfig | null>(null);
 
-  const remotesQuery = useQuery({
-    queryKey: ["integrations", "remotes"],
-    queryFn: ({ signal }) => api.integrationRemotes(signal),
-    staleTime: 60_000,
-  });
-
-  const jobsQuery = useQuery({
-    queryKey: ["integrations", "jobs", all],
-    queryFn: ({ signal }) => api.integrationJobs(all, signal),
-    refetchInterval: 3000,
-  });
-
-  const syncMutation = useMutation({
-    mutationFn: (body: SyncRequest) => api.integrationSync(body),
-    onSuccess: (res) => {
-      setNotice(`Sincronização enfileirada (${res.id}).`);
-      setSource("");
-      void queryClient.invalidateQueries({
-        queryKey: ["integrations", "jobs"],
-      });
-    },
-    onError: (err) => {
-      setFormError(errorMessage(err));
-    },
-  });
-
-  const cancelMutation = useMutation({
-    mutationFn: (id: string) => api.integrationCancel(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["integrations", "jobs"],
-      });
-    },
-  });
-
-  const remotes = useMemo(
-    () => remotesQuery.data?.remotes ?? [],
-    [remotesQuery.data],
+  const providers = providersQuery.data?.providers ?? [];
+  const accounts = useMemo(
+    () => accountsQuery.data?.accounts ?? [],
+    [accountsQuery.data],
   );
-  const activeRemote = useMemo(() => {
-    if (remote !== "" && remotes.includes(remote)) {
-      return remote;
-    }
-    return remotes[0] ?? "";
-  }, [remote, remotes]);
+  const tasks = useMemo(() => tasksQuery.data?.tasks ?? [], [tasksQuery.data]);
+  const logs = useMemo(() => logsQuery.data?.logs ?? [], [logsQuery.data]);
 
-  const health = healthQuery.data;
-  const jobs = jobsQuery.data?.jobs ?? [];
-  const rcloneUnavailable =
-    health?.rclone_available === false ||
-    remotesQuery.data?.available === false;
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setFormError(null);
-    setNotice(null);
-    const check = syncSchema.safeParse({
-      remote: activeRemote,
-      source,
-      dest_dir: destDir,
-      bwlimit: bwLimit,
-    });
-    if (!check.success) {
-      setFormError(firstIssue(check));
+  const openNewTask = () => {
+    if (accounts.length === 0) {
+      toast.error("Conecte uma conta Google Drive antes de criar uma sincronização.");
       return;
     }
-    syncMutation.mutate({
-      remote: check.data.remote,
-      source: check.data.source,
-      dest_dir: check.data.dest_dir,
-      bwlimit_kbps: check.data.bwlimit,
-    });
+    setEditingTask(null);
+    setDialogOpen(true);
+  };
+
+  const runAction = (taskId: string, action: "start" | "pause" | "sync_now") => {
+    triggerAction.mutate(
+      { taskId, action },
+      {
+        onSuccess: () => {
+          toast.success("Ação executada.");
+        },
+        onError: (err) => {
+          toast.error(err instanceof Error ? err.message : "Falha na ação.");
+        },
+      },
+    );
   };
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Integrações externas"
-        title="Integrações"
-        description="Sincronizações rclone de nuvens e remotes externos para diretórios locais autorizados"
-        icon={<Cloud className="h-5 w-5" aria-hidden="true" />}
-        actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              void jobsQuery.refetch();
-              void remotesQuery.refetch();
-              void healthQuery.refetch();
-            }}
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Atualizar
-          </Button>
-        }
+        eyebrow="Integrações / Nuvem"
+        title="CloudSync"
+        description="Configure serviços de nuvem e sincronizações executadas pelo rclone."
+        icon={<FolderSync className="size-5" aria-hidden="true" />}
       />
 
-      {rcloneUnavailable ? (
-        <Alert variant="default">
-          <AlertTitle>rclone indisponível</AlertTitle>
-          <AlertDescription>
-            O binário{" "}
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
-              {health?.rclone ?? "rclone"}
-            </code>{" "}
-            não foi encontrado ou não lista remotes. Novas sincronizações
-            falharão até que o rclone seja configurado no servidor.
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <Tabs
+        value={tab}
+        onValueChange={(value: string) => {
+          if (value === "providers" || value === "sync" || value === "activity") {
+            setTab(value);
+          }
+        }}
+      >
+        <TabsList>
+          <TabsTrigger value="providers">
+            <Cloud />
+            Provedores
+          </TabsTrigger>
+          <TabsTrigger value="sync">
+            <FolderSync />
+            Sincronizações
+          </TabsTrigger>
+          <TabsTrigger value="activity">
+            <Activity />
+            Atividade
+          </TabsTrigger>
+        </TabsList>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        <Card className="self-start">
-          <CardHeader>
-            <CardTitle>Nova sincronização</CardTitle>
-            <CardDescription>
-              Remote rclone → diretório local existente
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {canWrite ? (
-              <form
-                onSubmit={handleSubmit}
-                className="flex flex-col gap-4"
-                noValidate
-              >
-                {formError !== null ? (
-                  <Alert variant="destructive">
-                    <AlertDescription>{formError}</AlertDescription>
-                  </Alert>
-                ) : null}
-                {notice !== null ? (
-                  <Alert variant="default">
-                    <AlertDescription>{notice}</AlertDescription>
-                  </Alert>
-                ) : null}
-
-                <Field
-                  label="Remote"
-                  htmlFor="integration-remote"
-                  hint={
-                    remotesQuery.isPending
-                      ? "Carregando remotes…"
-                      : remotes.length === 0
-                        ? "Nenhum remote disponível em rclone listremotes."
-                        : "Listado pelo rclone no servidor."
-                  }
-                >
-                  {remotesQuery.isPending ? (
-                    <Skeleton className="h-8 w-full rounded-2xl" />
-                  ) : (
-                    <Select
-                      id="integration-remote"
-                      value={activeRemote}
-                      onChange={(event) => {
-                        setRemote(event.target.value);
-                      }}
-                      disabled={syncMutation.isPending || remotes.length === 0}
-                    >
-                      {remotes.length === 0 ? (
-                        <option value="">Nenhum remote</option>
-                      ) : null}
-                      {remotes.map((item) => (
-                        <option key={item} value={item}>
-                          {item}:
-                        </option>
-                      ))}
-                    </Select>
-                  )}
-                </Field>
-
-                <Field
-                  label="Origem no remote"
-                  htmlFor="integration-source"
-                  hint="Caminho relativo dentro do remote, ex.: backups/fotos"
-                >
-                  <Input
-                    id="integration-source"
-                    value={source}
-                    onChange={(event) => {
-                      setSource(event.target.value);
-                    }}
-                    placeholder="backups/fotos"
-                    className="font-mono text-xs"
-                    spellCheck={false}
-                    disabled={syncMutation.isPending}
-                  />
-                </Field>
-
-                <Field
-                  label="Diretório local de destino"
-                  htmlFor="integration-dest"
-                  hint="Caminho absoluto existente dentro das raízes de destino."
-                >
-                  <Input
-                    id="integration-dest"
-                    value={destDir}
-                    onChange={(event) => {
-                      setDestDir(event.target.value);
-                    }}
-                    placeholder="/srv/backup"
-                    className="font-mono text-xs"
-                    spellCheck={false}
-                    disabled={syncMutation.isPending}
-                  />
-                </Field>
-
-                <Field
-                  label="Limite de banda (KiB/s)"
-                  htmlFor="integration-bw"
-                  hint="0 ou vazio = ilimitado · repassado ao rclone como --bwlimit"
-                >
-                  <Input
-                    id="integration-bw"
-                    type="number"
-                    min={0}
-                    max={1000000}
-                    step={1}
-                    value={bwLimit}
-                    onChange={(event) => {
-                      setBwLimit(event.target.value);
-                    }}
-                    placeholder="0"
-                    disabled={syncMutation.isPending}
-                  />
-                </Field>
-
-                <Button
-                  type="submit"
-                  className="w-full"
-                  disabled={
-                    syncMutation.isPending ||
-                    rcloneUnavailable ||
-                    activeRemote === ""
-                  }
-                >
-                  {syncMutation.isPending ? (
-                    <Loader2Icon className="animate-spin" aria-hidden="true" />
-                  ) : null}
-                  <CloudDownload className="h-4 w-4" aria-hidden="true" />
-                  Iniciar sincronização
-                </Button>
-              </form>
-            ) : (
-              <EmptyState
-                title="Permissão insuficiente"
-                description="Sua conta não possui integrations:write para iniciar sincronizações."
+        <TabsContent value="providers" className="flex flex-col gap-4">
+          {providersQuery.isPending ? (
+            <Card>
+              <CardHeader>
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-3 w-64" />
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2">
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
+              </CardContent>
+            </Card>
+          ) : providersQuery.error !== null ? (
+            <ErrorState
+              message={
+                providersQuery.error instanceof Error
+                  ? providersQuery.error.message
+                  : "Falha ao carregar os provedores."
+              }
+              onRetry={() => {
+                void providersQuery.refetch();
+              }}
+            />
+          ) : (
+            providers.map((provider) => (
+              <CloudProviderCard
+                key={provider.id}
+                provider={provider}
+                accounts={accounts.filter(
+                  (account) => account.provider === provider.id,
+                )}
+                isAdmin={isAdmin}
               />
-            )}
-          </CardContent>
-        </Card>
+            ))
+          )}
+        </TabsContent>
 
-        <Card className="flex min-w-0 flex-col">
-          <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <CardTitle>Jobs de integração</CardTitle>
-              <CardDescription>
-                {all ? "Todos os usuários" : "Sua conta"} · atualizados a cada
-                3s
-              </CardDescription>
-            </div>
-            {isAdmin ? (
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 accent-primary"
-                  checked={allUsers}
-                  onChange={(event) => {
-                    setAllUsers(event.target.checked);
+        <TabsContent value="sync" className="flex flex-col gap-4">
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <CardTitle>Sincronizações</CardTitle>
+                  <CardDescription>
+                    Tarefas de sincronização entre pastas locais e a nuvem via
+                    rclone.
+                  </CardDescription>
+                </div>
+                {canWrite ? (
+                  <Button type="button" onClick={openNewTask}>
+                    <Plus />
+                    Nova sincronização
+                  </Button>
+                ) : null}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {tasksQuery.isPending ? (
+                <div className="flex flex-col gap-2">
+                  <Skeleton className="h-9 w-full" />
+                  <Skeleton className="h-9 w-full" />
+                  <Skeleton className="h-9 w-full" />
+                </div>
+              ) : tasksQuery.error !== null ? (
+                <ErrorState
+                  message={
+                    tasksQuery.error instanceof Error
+                      ? tasksQuery.error.message
+                      : "Falha ao carregar as sincronizações."
+                  }
+                  onRetry={() => {
+                    void tasksQuery.refetch();
                   }}
                 />
-                Todos os usuários
-              </label>
-            ) : null}
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {jobsQuery.error !== null ? (
-              <ErrorState
-                message={`Falha ao carregar jobs: ${errorMessage(jobsQuery.error)}`}
-                onRetry={() => {
-                  void jobsQuery.refetch();
-                }}
-              />
-            ) : jobsQuery.isPending ? (
-              <>
-                <Skeleton className="h-16 w-full" />
-                <Skeleton className="h-16 w-full" />
-                <Skeleton className="h-16 w-full" />
-              </>
-            ) : jobs.length === 0 ? (
-              <EmptyState
-                icon={<CloudDownload className="h-5 w-5" aria-hidden="true" />}
-                title="Nenhuma sincronização"
-                description="Os jobs rclone criados aqui aparecem com status, destino e erro."
-              />
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Remote → origem</TableHead>
-                    <TableHead>Destino</TableHead>
-                    <TableHead className="text-right">Limite</TableHead>
-                    <TableHead>Criado</TableHead>
-                    <TableHead>Finalizado</TableHead>
-                    <TableHead className="text-right">Ações</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {jobs.map((job) => {
-                    const pending =
-                      cancelMutation.isPending &&
-                      cancelMutation.variables === job.id;
-                    return (
-                      <TableRow key={job.id}>
-                        <TableCell>
-                          <Badge
-                            variant={badgeVariant(
-                              transferStatusTone(job.status),
-                            )}
-                          >
-                            {transferStatusLabel(job.status)}
-                          </Badge>
-                          <span className="mt-1 block font-mono text-[11px] text-muted-foreground">
-                            {job.id}
-                          </span>
-                        </TableCell>
-                        <TableCell className="max-w-[18rem]">
-                          <p
-                            className="truncate font-mono text-xs"
-                            title={remoteSource(job)}
-                          >
-                            {remoteSource(job)}
-                          </p>
-                          {isAdmin ? (
-                            <p className="truncate text-[11px] text-muted-foreground">
-                              dono: {job.owner}
-                            </p>
-                          ) : null}
-                          {job.error !== undefined && job.error !== "" ? (
-                            <p
-                              className="max-w-[18rem] truncate text-[11px] text-destructive"
-                              title={job.error}
-                            >
-                              {job.error}
-                            </p>
-                          ) : null}
-                        </TableCell>
-                        <TableCell
-                          className="max-w-[14rem] truncate font-mono text-xs"
-                          title={job.dest}
-                        >
-                          {job.dest}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {job.bwlimit_kbps > 0
-                            ? formatBps(job.bwlimit_kbps * 1024)
-                            : "ilimitado"}
-                        </TableCell>
-                        <TableCell className="text-xs tabular-nums">
-                          {job.created_at > 0
-                            ? formatDateTime(job.created_at)
-                            : "—"}
-                        </TableCell>
-                        <TableCell className="text-xs tabular-nums">
-                          {job.finished_at > 0
-                            ? formatDateTime(job.finished_at)
-                            : "—"}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {canWrite && isActiveStatus(job.status) ? (
-                            <ConfirmButton
-                              size="sm"
-                              variant="outline"
-                              className="h-8"
-                              confirmLabel="Cancelar?"
-                              loading={pending}
-                              onConfirm={() => {
-                                cancelMutation.mutate(job.id);
-                              }}
-                            >
-                              <XCircle
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />
-                              Cancelar
-                            </ConfirmButton>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">
-                              —
-                            </span>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              ) : tasks.length === 0 ? (
+                <EmptyState
+                  icon={<FolderSync />}
+                  title="Nenhuma sincronização configurada"
+                  description="Crie uma tarefa para manter uma pasta do NAS sincronizada com o Google Drive."
+                  action={
+                    canWrite ? (
+                      <Button type="button" onClick={openNewTask}>
+                        <Plus />
+                        Nova sincronização
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Nome</TableHead>
+                      <TableHead>Pasta local</TableHead>
+                      <TableHead>Pasta remota</TableHead>
+                      <TableHead>Direção</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Ações</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {tasks.map((task) => {
+                      const account = accounts.find(
+                        (item) => item.id === task.account_id,
+                      );
+                      return (
+                        <TableRow key={task.id}>
+                          <TableCell>
+                            <div className="flex flex-col">
+                              <span className="font-medium text-foreground">
+                                {task.name}
+                              </span>
+                              <span className="text-xs text-muted-foreground">
+                                {account !== undefined
+                                  ? account.display_name || account.email
+                                  : task.account_id}
+                              </span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs">
+                            {task.local_root}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs">
+                            {task.remote_root === ""
+                              ? "/ (raiz do Drive)"
+                              : `/${task.remote_root}`}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {directionLabels[task.direction] ?? task.direction}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-col gap-1">
+                              <StatusBadge status={task.status} />
+                              {task.last_error !== undefined &&
+                              task.last_error !== "" ? (
+                                <span className="max-w-48 truncate text-xs text-destructive">
+                                  {task.last_error}
+                                </span>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center justify-end gap-1">
+                              {canWrite ? (
+                                <>
+                                  {task.status === "running" ? (
+                                    <Button
+                                      type="button"
+                                      size="icon-sm"
+                                      variant="ghost"
+                                      title="Pausar"
+                                      onClick={() => {
+                                        runAction(task.id, "pause");
+                                      }}
+                                    >
+                                      <Pause />
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      size="icon-sm"
+                                      variant="ghost"
+                                      title="Iniciar"
+                                      onClick={() => {
+                                        runAction(task.id, "start");
+                                      }}
+                                    >
+                                      <Play />
+                                    </Button>
+                                  )}
+                                  <Button
+                                    type="button"
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    title="Sincronizar agora"
+                                    onClick={() => {
+                                      runAction(task.id, "sync_now");
+                                    }}
+                                  >
+                                    <RefreshCw />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    title="Editar"
+                                    onClick={() => {
+                                      setEditingTask(task);
+                                      setDialogOpen(true);
+                                    }}
+                                  >
+                                    <Pencil />
+                                  </Button>
+                                  <ConfirmButton
+                                    onConfirm={() => {
+                                      deleteTask.mutate(task.id, {
+                                        onSuccess: () => {
+                                          toast.success(
+                                            "Sincronização removida.",
+                                          );
+                                        },
+                                        onError: (err) => {
+                                          toast.error(
+                                            err instanceof Error
+                                              ? err.message
+                                              : "Falha ao remover.",
+                                          );
+                                        },
+                                      });
+                                    }}
+                                    confirmLabel="Confirmar exclusão?"
+                                    loading={deleteTask.isPending}
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    title="Excluir"
+                                  >
+                                    <Trash2 />
+                                  </ConfirmButton>
+                                </>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="activity" className="flex flex-col gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Atividade recente</CardTitle>
+              <CardDescription>
+                Últimos eventos e mensagens de sincronização.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {logsQuery.isPending ? (
+                <div className="flex flex-col gap-2">
+                  <Skeleton className="h-6 w-full" />
+                  <Skeleton className="h-6 w-full" />
+                  <Skeleton className="h-6 w-full" />
+                </div>
+              ) : logsQuery.error !== null ? (
+                <ErrorState
+                  message={
+                    logsQuery.error instanceof Error
+                      ? logsQuery.error.message
+                      : "Falha ao carregar os logs."
+                  }
+                  onRetry={() => {
+                    void logsQuery.refetch();
+                  }}
+                />
+              ) : logs.length === 0 ? (
+                <EmptyState
+                  icon={<Activity />}
+                  title="Sem eventos"
+                  description="As ações de sincronização aparecerão aqui."
+                />
+              ) : (
+                <div className="flex flex-col divide-y divide-border">
+                  {logs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex flex-wrap items-start gap-3 py-2 text-sm"
+                    >
+                      <Badge
+                        variant={
+                          log.level === "error"
+                            ? "destructive"
+                            : log.level === "warning"
+                              ? "outline"
+                              : "secondary"
+                        }
+                      >
+                        {log.level}
+                      </Badge>
+                      <span className="min-w-0 flex-1 text-foreground">
+                        {log.message}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {formatDateTime(log.created_at)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      <SyncTaskDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        task={editingTask}
+        accounts={accounts}
+      />
     </div>
   );
 }

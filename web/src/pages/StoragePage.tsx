@@ -9,10 +9,16 @@ import {
   HardDrive,
   Layers,
   Share2,
+  Thermometer,
 } from "lucide-react";
 import type { EChartsOption } from "echarts";
 import { Chart } from "@/components/Chart";
 import { Badge } from "@/components/ui/badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   Card,
   CardContent,
@@ -68,6 +74,21 @@ function toNumber(value: unknown): number {
   return 0;
 }
 
+function formatRaidLevel(level: string): string {
+  const normalized = level.trim().toLowerCase();
+  if (normalized.startsWith("raid")) {
+    return `RAID ${normalized.slice(4).toUpperCase()}`;
+  }
+  return level.toUpperCase();
+}
+
+function volumeFriendlyName(
+  mount: string,
+  volumes: { mount: string; name: string }[],
+): string {
+  return volumes.find((vol) => vol.mount === mount)?.name ?? mount;
+}
+
 export default function StoragePage() {
   const palette = useChartPalette();
   const [range, setRange] = useState<RangeToken>("24h");
@@ -117,6 +138,7 @@ export default function StoragePage() {
           healthy: disk.status === "active" || disk.status === "standby",
           read_bps: disk.read_bps,
           write_bps: disk.write_bps,
+          temperature: disk.temperature,
         }));
     }
     const byArray = new Map(arrays.map((a) => [a.name, a]));
@@ -139,6 +161,7 @@ export default function StoragePage() {
           healthy: arr !== undefined && !degraded,
           read_bps: m.read_bps,
           write_bps: m.write_bps,
+          temperature: undefined,
         };
       });
   }, [disks, members, arrays, arrayFilter]);
@@ -363,7 +386,7 @@ export default function StoragePage() {
           value={formatCount(arrays.length)}
           hint={
             arrays.length > 0
-              ? arrays.map((a) => `${a.name} ${a.level}`).join(" · ")
+              ? arrays.map((a) => `${formatRaidLevel(a.level)} (${a.name})`).join(" · ")
               : "Nenhum array detectado"
           }
           icon={<Layers className="h-5 w-5" aria-hidden="true" />}
@@ -401,9 +424,18 @@ export default function StoragePage() {
                       <Badge variant="outline">atenção</Badge>
                     ) : null}
                   </CardTitle>
-                  <p className="truncate font-mono text-xs text-muted-foreground">
-                    {vol.mount} · {vol.device || "—"} · {vol.fstype || "—"}
-                  </p>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <p className="truncate text-xs text-muted-foreground">
+                          {vol.device || "—"} · {vol.fstype || "—"}
+                        </p>
+                      }
+                    />
+                    <TooltipContent side="bottom">
+                      {vol.mount}
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
                 {vol.raid_state !== undefined ? (
                   <span className="shrink-0 text-right text-xs text-muted-foreground">
@@ -537,12 +569,21 @@ export default function StoragePage() {
                       </Badge>
                     </div>
                   </div>
-                  <p
-                    className="truncate font-mono text-xs text-muted-foreground"
-                    title={share.path}
-                  >
-                    {share.path}
-                  </p>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <p className="truncate font-mono text-xs text-muted-foreground">
+                          {share.path}
+                        </p>
+                      }
+                    />
+                    <TooltipContent side="bottom">
+                      {share.path}
+                      {share.mount
+                        ? ` · origem: ${volumeFriendlyName(share.mount, volumes)}`
+                        : ""}
+                    </TooltipContent>
+                  </Tooltip>
                   {share.comment !== undefined && share.comment !== "" ? (
                     <p className="text-xs text-muted-foreground">
                       {share.comment}
@@ -585,7 +626,9 @@ export default function StoragePage() {
             </CardTitle>
             <CardDescription>
               {arrayFilter !== ""
-                ? `/dev/${arrayFilter} · estado derivado de /proc/mdstat`
+                ? `${formatRaidLevel(
+                    arrays.find((a) => a.name === arrayFilter)?.level ?? "",
+                  )} (${arrayFilter}) · estado derivado de /proc/mdstat`
                 : "Estado derivado de /proc/mdstat"}
             </CardDescription>
           </div>
@@ -602,8 +645,12 @@ export default function StoragePage() {
                 {arrays.length === 0 ? "Nenhum array" : "Todos os arrays"}
               </option>
               {arrays.map((array) => (
-                <option key={array.name} value={array.name}>
-                  /dev/{array.name} · {array.level} · {array.state}
+                <option
+                  key={array.name}
+                  value={array.name}
+                  title={`/dev/${array.name}`}
+                >
+                  {formatRaidLevel(array.level)} ({array.name}) · {array.state}
                 </option>
               ))}
             </Select>
@@ -632,11 +679,20 @@ export default function StoragePage() {
                     className="flex flex-col gap-3 rounded-xl border border-border bg-muted/50 p-4"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-sm font-medium text-foreground">
-                        /dev/{array.name}
-                      </span>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <span className="font-medium text-foreground">
+                              {formatRaidLevel(array.level)} ({array.name})
+                            </span>
+                          }
+                        />
+                        <TooltipContent side="top">
+                          /dev/{array.name}
+                        </TooltipContent>
+                      </Tooltip>
                       <div className="flex items-center gap-1.5">
-                        <Badge variant="outline">{array.level}</Badge>
+                        <Badge variant="outline">{formatRaidLevel(array.level)}</Badge>
                         <Badge variant={badgeVariant(degraded ? "warning" : "success")}>
                           {array.state}
                         </Badge>
@@ -648,7 +704,7 @@ export default function StoragePage() {
                           <span className="text-xs text-muted-foreground">
                             Espaço usado no array
                             {array.mount !== undefined
-                              ? ` (${array.mount})`
+                              ? ` (${volumeFriendlyName(array.mount, volumes)})`
                               : ""}
                           </span>
                           <span className="text-xs tabular-nums">
@@ -686,8 +742,7 @@ export default function StoragePage() {
                         </span>
                       </span>
                       <span>
-                        {array.device ?? `/dev/${array.name}`} ·{" "}
-                        {array.members.length} disco(s)
+                        {formatRaidLevel(array.level)} · {array.members.length} disco(s)
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -696,10 +751,15 @@ export default function StoragePage() {
                             <span
                               key={`${member.name}-${member.slot}`}
                               title={[
+                                member.vendor,
                                 member.model,
                                 member.size_bytes !== undefined &&
                                 member.size_bytes > 0
                                   ? formatBytes(member.size_bytes)
+                                  : undefined,
+                                member.temperature !== undefined &&
+                                member.temperature > 0
+                                  ? `${member.temperature} °C`
                                   : undefined,
                                 `estado: ${member.state}`,
                               ]
@@ -709,6 +769,13 @@ export default function StoragePage() {
                             >
                               <Disc3 className="size-3" aria-hidden="true" />
                               {member.name}
+                              {member.temperature !== undefined &&
+                              member.temperature > 0 ? (
+                                <span className="inline-flex items-center gap-0.5 text-muted-foreground">
+                                  <Thermometer className="size-3" aria-hidden="true" />
+                                  {member.temperature}°C
+                                </span>
+                              ) : null}
                               {member.state !== "active" ? (
                                 <span className="text-warning">
                                   {member.state}
@@ -759,7 +826,11 @@ export default function StoragePage() {
           </CardTitle>
           <CardDescription>
             Membros RAID e throughput por disco{" "}
-            {arrayFilter !== "" ? `· /dev/${arrayFilter}` : ""}
+            {arrayFilter !== ""
+              ? `· ${formatRaidLevel(
+                  arrays.find((a) => a.name === arrayFilter)?.level ?? "",
+                )} (${arrayFilter})`
+              : ""}
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
@@ -775,8 +846,9 @@ export default function StoragePage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Disco</TableHead>
-                  <TableHead>Modelo / tipo</TableHead>
+                  <TableHead>Fabricante / modelo</TableHead>
                   <TableHead className="text-right">Capacidade</TableHead>
+                  <TableHead className="text-right">Temp.</TableHead>
                   <TableHead>Array</TableHead>
                   <TableHead>Estado</TableHead>
                   <TableHead className="text-right">Leitura</TableHead>
@@ -787,7 +859,14 @@ export default function StoragePage() {
                 {diskRows.map((disk) => (
                   <TableRow key={disk.key}>
                     <TableCell className="font-mono text-xs">
-                      /dev/{disk.name}
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={<span>{disk.name}</span>}
+                        />
+                        <TooltipContent side="top">
+                          /dev/{disk.name}
+                        </TooltipContent>
+                      </Tooltip>
                     </TableCell>
                     <TableCell className="text-xs">
                       {disk.label !== "" ? disk.label : "—"}
@@ -802,6 +881,19 @@ export default function StoragePage() {
                       {disk.size_bytes > 0
                         ? formatBytes(disk.size_bytes)
                         : "—"}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {disk.temperature !== undefined && disk.temperature > 0 ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Thermometer
+                            className="h-3.5 w-3.5 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          {disk.temperature}°C
+                        </span>
+                      ) : (
+                        "—"
+                      )}
                     </TableCell>
                     <TableCell className="font-mono text-xs">
                       {disk.array}
@@ -846,8 +938,13 @@ export default function StoragePage() {
             <CardDescription>
               {activeVol !== "" ? (
                 <>
-                  <span className="font-mono">{activeVol}</span> · período{" "}
-                  {range} · atualizado{" "}
+                  <span className="font-medium">
+                    {volumeFriendlyName(activeVol, volumes)}
+                  </span>{" "}
+                  <span className="font-mono text-muted-foreground">
+                    ({activeVol})
+                  </span>{" "}
+                  · período {range} · atualizado{" "}
                   {formatDateTime(summary?.generated ?? "")}
                 </>
               ) : (
@@ -869,8 +966,8 @@ export default function StoragePage() {
                   <option value="">Nenhum volume</option>
                 ) : null}
                 {volumes.map((vol) => (
-                  <option key={vol.mount} value={vol.mount}>
-                    {vol.mount}
+                  <option key={vol.mount} value={vol.mount} title={vol.mount}>
+                    {vol.name}
                   </option>
                 ))}
               </Select>

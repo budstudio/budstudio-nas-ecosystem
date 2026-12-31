@@ -54,7 +54,7 @@ export default function App() {
           <Route path="/dl" element={<Navigate to="/files" replace />} />
           <Route
             path="/gdrive-backup-tool"
-            element={<Navigate to="/integrations" replace />}
+            element={<Navigate to="/integrations/cloud-sync" replace />}
           />
 
           <Route element={<RequireAuth />}>
@@ -90,7 +90,14 @@ export default function App() {
               <Route
                 element={<RequirePermission permission="integrations:read" />}
               >
-                <Route path="integrations" element={<IntegrationsPage />} />
+                <Route
+                  path="integrations"
+                  element={<Navigate to="/integrations/cloud-sync" replace />}
+                />
+                <Route
+                  path="integrations/cloud-sync"
+                  element={<IntegrationsPage />}
+                />
               </Route>
 
               <Route path="account" element={<AccountPage />} />

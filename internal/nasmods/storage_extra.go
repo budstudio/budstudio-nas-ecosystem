@@ -144,18 +144,19 @@ func matchMount(path string, mounts []sysinfo.Mount) (string, string) {
 }
 
 type arrayMemberView struct {
-	Name       string `json:"name"`
-	Slot       int    `json:"slot"`
-	State      string `json:"state"`
-	Device     string `json:"device"`
-	SizeBytes  uint64 `json:"size_bytes,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Serial     string `json:"serial,omitempty"`
-	Vendor     string `json:"vendor,omitempty"`
-	Type       string `json:"type,omitempty"`
-	ReadBps    uint64 `json:"read_bps"`
-	WriteBps   uint64 `json:"write_bps"`
-	ArrayState string `json:"array_state"`
+	Name        string `json:"name"`
+	Slot        int    `json:"slot"`
+	State       string `json:"state"`
+	Device      string `json:"device"`
+	SizeBytes   uint64 `json:"size_bytes,omitempty"`
+	Model       string `json:"model,omitempty"`
+	Serial      string `json:"serial,omitempty"`
+	Vendor      string `json:"vendor,omitempty"`
+	Type        string `json:"type,omitempty"`
+	Temperature int    `json:"temperature,omitempty"`
+	ReadBps     uint64 `json:"read_bps"`
+	WriteBps    uint64 `json:"write_bps"`
+	ArrayState  string `json:"array_state"`
 }
 
 type arrayView struct {
@@ -224,6 +225,7 @@ func buildArrays(arrays []sysinfo.RAIDArray, mounts []sysinfo.Mount, disks []sys
 					mv.Vendor = d.Vendor
 					mv.Type = d.Type
 					mv.SizeBytes = d.SizeBytes
+					mv.Temperature = d.Temperature
 					break
 				}
 			}
@@ -236,19 +238,20 @@ func buildArrays(arrays []sysinfo.RAIDArray, mounts []sysinfo.Mount, disks []sys
 }
 
 type diskView struct {
-	Name       string   `json:"name"`
-	Device     string   `json:"device"`
-	Model      string   `json:"model,omitempty"`
-	Serial     string   `json:"serial,omitempty"`
-	Vendor     string   `json:"vendor,omitempty"`
-	SizeBytes  uint64   `json:"size_bytes"`
-	Rotational bool     `json:"rotational"`
-	Type       string   `json:"type"`
-	Arrays     []string `json:"arrays"`
-	ArrayState string   `json:"array_state,omitempty"`
-	Status     string   `json:"status"`
-	ReadBps    uint64   `json:"read_bps"`
-	WriteBps   uint64   `json:"write_bps"`
+	Name        string   `json:"name"`
+	Device      string   `json:"device"`
+	Model       string   `json:"model,omitempty"`
+	Serial      string   `json:"serial,omitempty"`
+	Vendor      string   `json:"vendor,omitempty"`
+	SizeBytes   uint64   `json:"size_bytes"`
+	Rotational  bool     `json:"rotational"`
+	Type        string   `json:"type"`
+	Temperature int      `json:"temperature,omitempty"`
+	Arrays      []string `json:"arrays"`
+	ArrayState  string   `json:"array_state,omitempty"`
+	Status      string   `json:"status"`
+	ReadBps     uint64   `json:"read_bps"`
+	WriteBps    uint64   `json:"write_bps"`
 }
 
 func buildDisks(disks []sysinfo.BlockDevice, arrays []sysinfo.RAIDArray, rates map[string]sysinfo.DiskIO) []diskView {
@@ -277,7 +280,8 @@ func buildDisks(disks []sysinfo.BlockDevice, arrays []sysinfo.RAIDArray, rates m
 		view := diskView{
 			Name: d.Name, Device: "/dev/" + d.Name, Model: d.Model, Serial: d.Serial,
 			Vendor: d.Vendor, SizeBytes: d.SizeBytes, Rotational: d.Rotational, Type: d.Type,
-			Arrays: []string{}, Status: "standby",
+			Temperature: d.Temperature,
+			Arrays:      []string{}, Status: "standby",
 			ReadBps: rates[d.Name].ReadBytes, WriteBps: rates[d.Name].WriteBytes,
 		}
 		degraded := false

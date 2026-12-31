@@ -149,6 +149,7 @@ export interface RaidMember {
   serial?: string;
   vendor?: string;
   type?: string;
+  temperature?: number;
   read_bps: number;
   write_bps: number;
   array_state: string;
@@ -181,6 +182,7 @@ export interface StorageDisk {
   size_bytes: number;
   rotational: boolean;
   type: string;
+  temperature?: number;
   arrays: string[];
   array_state?: string;
   status: string;
@@ -289,6 +291,37 @@ export interface FilesRoot {
 
 export interface FilesRootsResponse {
   roots: FilesRoot[];
+}
+
+export interface RemovableVolume {
+  name: string;
+  device: string;
+  size_bytes: number;
+  fstype?: string;
+  label?: string;
+  uuid?: string;
+  mountpoint?: string;
+  mounted: boolean;
+  usage?: Usage;
+}
+
+export interface RemovableDevice {
+  name: string;
+  device: string;
+  model?: string;
+  vendor?: string;
+  serial?: string;
+  size_bytes: number;
+  mounted: boolean;
+  mountpoint?: string;
+  fstype?: string;
+  label?: string;
+  usage?: Usage;
+  volumes: RemovableVolume[];
+}
+
+export interface RemovableDevicesResponse {
+  devices: RemovableDevice[];
 }
 
 export interface FilesBrowseEntry {
@@ -416,38 +449,6 @@ export interface CreateJobResponse {
   ok: boolean;
   id: string;
   dest?: string;
-}
-
-/* ---------- Integrations ---------- */
-
-export interface RemotesResponse {
-  available: boolean;
-  remotes: string[];
-  error?: string;
-}
-
-export interface IntegrationJob {
-  id: string;
-  owner: string;
-  remote: string;
-  source: string;
-  dest: string;
-  status: string;
-  bwlimit_kbps: number;
-  error?: string;
-  created_at: number;
-  finished_at: number;
-}
-
-export interface IntegrationJobsResponse {
-  jobs: IntegrationJob[];
-}
-
-export interface SyncRequest {
-  remote: string;
-  source: string;
-  dest_dir: string;
-  bwlimit_kbps: number;
 }
 
 /* ---------- Health ---------- */

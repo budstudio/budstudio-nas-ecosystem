@@ -1,7 +1,10 @@
 package sysinfo
 
 import (
+	"bufio"
+	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -10,13 +13,14 @@ import (
 
 // BlockDevice describes one physical or virtual disk exposed by Linux.
 type BlockDevice struct {
-	Name       string `json:"name"`
-	Model      string `json:"model,omitempty"`
-	Serial     string `json:"serial,omitempty"`
-	Vendor     string `json:"vendor,omitempty"`
-	SizeBytes  uint64 `json:"size_bytes"`
-	Rotational bool   `json:"rotational"`
-	Type       string `json:"type"`
+	Name        string `json:"name"`
+	Model       string `json:"model,omitempty"`
+	Serial      string `json:"serial,omitempty"`
+	Vendor      string `json:"vendor,omitempty"`
+	SizeBytes   uint64 `json:"size_bytes"`
+	Rotational  bool   `json:"rotational"`
+	Type        string `json:"type"`
+	Temperature int    `json:"temperature,omitempty"`
 }
 
 var virtualPrefixes = []string{
@@ -36,10 +40,11 @@ func readBlockDevices(base string) ([]BlockDevice, error) {
 	out := make([]BlockDevice, 0, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.IsDir() || !isDiskName(name) {
+		devPath := filepath.Join(base, name)
+		info, err := os.Stat(devPath)
+		if err != nil || !info.IsDir() || !isDiskName(name) {
 			continue
 		}
-		devPath := filepath.Join(base, name)
 		dev := BlockDevice{
 			Name:       name,
 			SizeBytes:  readUint(filepath.Join(devPath, "size")) * 512,
@@ -59,6 +64,7 @@ func readBlockDevices(base string) ([]BlockDevice, error) {
 		} else {
 			dev.Type = "SSD"
 		}
+		dev.Temperature = diskTemperature(name)
 		out = append(out, dev)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -109,4 +115,30 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// diskTemperature reads the current drive temperature in Celsius using smartctl.
+// Returns 0 when the device does not report a temperature.
+func diskTemperature(name string) int {
+	if name == "" || strings.ContainsAny(name, "/\\") {
+		return 0
+	}
+	out, err := exec.Command("smartctl", "-x", "/dev/"+name).Output()
+	_ = err
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		line := sc.Text()
+		if !strings.Contains(line, "Current Drive Temperature") {
+			continue
+		}
+		fields := strings.Fields(line)
+		for i, f := range fields {
+			if f == "Temperature:" && i+1 < len(fields) {
+				if v, err := strconv.Atoi(fields[i+1]); err == nil {
+					return v
+				}
+			}
+		}
+	}
+	return 0
 }

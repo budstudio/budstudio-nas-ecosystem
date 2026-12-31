@@ -213,34 +213,6 @@ func TestTransfersValidation(t *testing.T) {
 	}
 }
 
-func TestIntegrationsValidation(t *testing.T) {
-	o, root := testOptions(t)
-	dest := filepath.Join(root, "dest")
-	if err := os.MkdirAll(dest, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeConfig(t, o, "integrations.json", `{"dest_roots":["`+dest+`"],"remotes":["gdrive"]}`)
-	mod, err := newIntegrations(o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = mod.Close() })
-
-	if _, _, _, err := mod.validateSync(syncRequest{Remote: "gdrive", Source: "backups", DestDir: dest}); err != nil {
-		t.Fatalf("valid sync rejected: %v", err)
-	}
-	for _, req := range []syncRequest{
-		{Remote: "other", Source: "x", DestDir: dest},
-		{Remote: "gdrive", Source: "--config=/tmp/x", DestDir: dest},
-		{Remote: "gdrive", Source: "x", DestDir: root},
-		{Remote: "gdrive", Source: "x", DestDir: dest, BWLimitKbps: -5},
-	} {
-		if _, _, _, err := mod.validateSync(req); err == nil {
-			t.Errorf("accepted invalid sync: %+v", req)
-		}
-	}
-}
-
 func TestActivityIngestPermissionAndFilter(t *testing.T) {
 	o, _ := testOptions(t)
 	mod, err := newActivity(o)

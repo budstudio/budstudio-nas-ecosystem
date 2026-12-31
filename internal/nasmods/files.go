@@ -31,12 +31,14 @@ type filesConfig struct {
 }
 
 type filesModule struct {
-	db        *sql.DB
-	log       *slog.Logger
-	bus       *events.Client
-	roots     []string
-	rootInfos []fileRoot
-	cfg       filesConfig
+	db            *sql.DB
+	log           *slog.Logger
+	bus           *events.Client
+	roots         []string
+	rootInfos     []fileRoot
+	cfg           filesConfig
+	listRemovable func() ([]removableDevice, error)
+	eject         func(removableDevice) error
 }
 
 type linkRecord struct {
@@ -89,7 +91,10 @@ CREATE INDEX IF NOT EXISTS files_owner ON links(owner);`); err != nil {
 	if len(resolved) > 0 {
 		cfg.Roots = resolved
 	}
-	return &filesModule{db: db, log: o.Logger, bus: o.Bus, roots: cfg.Roots, rootInfos: infos, cfg: cfg}, nil
+	return &filesModule{
+		db: db, log: o.Logger, bus: o.Bus, roots: cfg.Roots, rootInfos: infos, cfg: cfg,
+		listRemovable: listRemovableDevices, eject: ejectRemovableDevice,
+	}, nil
 }
 
 func (f *filesModule) ID() string { return "files" }
@@ -112,6 +117,8 @@ func (f *filesModule) Handler() http.Handler {
 	mux.HandleFunc("POST /extract", f.handleExtract)
 	mux.HandleFunc("POST /copy", f.handleCopy)
 	mux.HandleFunc("POST /move", f.handleMove)
+	mux.HandleFunc("GET /removable", f.handleRemovable)
+	mux.HandleFunc("POST /removable/eject", f.handleEject)
 	mux.HandleFunc("GET /links", f.handleList)
 	mux.HandleFunc("POST /links", f.handleCreate)
 	mux.HandleFunc("GET /links/{token}", f.handleGet)

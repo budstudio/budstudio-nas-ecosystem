@@ -3,6 +3,7 @@ import {
   Boxes,
   Cloud,
   FolderOpen,
+  FolderSync,
   HardDrive,
   LayoutDashboard,
   Network,
@@ -21,6 +22,7 @@ const ICONS: Record<string, LucideIcon> = {
   files: FolderOpen,
   transfers: ArrowLeftRight,
   integrations: Cloud,
+  "folder-sync": FolderSync,
   settings: Settings,
 };
 
